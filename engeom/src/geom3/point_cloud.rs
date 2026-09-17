@@ -248,6 +248,15 @@ impl KdTreeSearch<3> for CloudIndex3<'_> {
         self.tree.get().within(point, radius)
     }
 
+    fn within_each<F: FnMut(usize, f64)>(
+        &self,
+        point: &impl crate::common::PCoords<3>,
+        radius: f64,
+        f: F,
+    ) {
+        self.tree.get().within_each(point, radius, f)
+    }
+
     fn len(&self) -> usize {
         self.tree.get().len()
     }

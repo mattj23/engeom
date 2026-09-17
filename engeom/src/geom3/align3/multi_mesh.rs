@@ -39,7 +39,7 @@
 //! [`MultiOptions3::max_distance`].
 
 use crate::Result;
-use crate::common::align::{RefinementHalt, SolveQuality, TerminationReason};
+use crate::common::align::{AlignError, RefinementHalt, SolveQuality, TerminationReason};
 use crate::common::consensus::weights::{MagsacWeight, estimate_sigma_max};
 use crate::common::points::dist;
 use crate::geom3::align3::jacobian::{point_surf_jacobian, point_surf_jacobian_rev};
@@ -272,41 +272,42 @@ fn validate(
     points: &[MeshAlignPoint],
     static_i: usize,
     opts: &MultiOptions3,
-) -> Result<()> {
+) -> std::result::Result<(), AlignError> {
     if opts.patience == 0 {
-        return Err("patience must be greater than zero".into());
+        return Err(AlignError::InvalidParams(
+            "patience must be greater than zero".into(),
+        ));
     }
     if let Some(s) = opts.sigma_max
         && (!s.is_finite() || s <= 0.0)
     {
-        return Err(format!("sigma_max is {s}, but must be finite and strictly positive").into());
+        return Err(AlignError::InvalidParams(format!(
+            "sigma_max is {s}, but must be finite and strictly positive"
+        )));
     }
     if !opts.max_distance.is_finite() || opts.max_distance <= 0.0 {
-        return Err(format!(
+        return Err(AlignError::InvalidParams(format!(
             "max_distance is {}, but must be finite and strictly positive",
             opts.max_distance
-        )
-        .into());
+        )));
     }
     if static_i >= meshes.len() {
-        return Err(format!(
+        return Err(AlignError::InvalidParams(format!(
             "the static mesh index {} is out of range for {} meshes",
             static_i,
             meshes.len()
-        )
-        .into());
+        )));
     }
     if let Some(p) = points
         .iter()
         .find(|p| p.mesh_i >= meshes.len() || p.ref_i >= meshes.len())
     {
-        return Err(format!(
+        return Err(AlignError::InvalidParams(format!(
             "an alignment point references mesh {} against mesh {}, but there are only {} meshes",
             p.mesh_i,
             p.ref_i,
             meshes.len()
-        )
-        .into());
+        )));
     }
 
     Ok(())
@@ -318,7 +319,7 @@ fn solve_bundle(problem: MultiMeshProblem<'_>, opts: &MultiOptions3) -> Result<M
 
     let (mut problem, termination) = run(&lm, problem);
     if !SolveQuality::from_termination(&termination).is_usable() {
-        return Err(format!("Failed to align meshes to each other: {termination:?}").into());
+        return Err(AlignError::InitialSolveFailed(format!("{termination:?}")).into());
     }
 
     let mut solves = vec![termination];

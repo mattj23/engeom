@@ -58,7 +58,7 @@
 //! of the 3D path, and any fix should be judged against both.
 
 use crate::Result;
-use crate::common::align::{RefinementHalt, SolveQuality, TerminationReason};
+use crate::common::align::{AlignError, RefinementHalt, SolveQuality, TerminationReason};
 use crate::common::consensus::weights::{MagsacWeight, estimate_sigma_max};
 use crate::common::points::dist;
 use crate::geom2::align2::curve::{CAPParams, CurveSurfPoint, generate_alignment_points};
@@ -342,41 +342,42 @@ fn validate(
     points: &[CurveAlignPoint],
     static_i: usize,
     opts: &MultiOptions2,
-) -> Result<()> {
+) -> std::result::Result<(), AlignError> {
     if opts.patience == 0 {
-        return Err("patience must be greater than zero".into());
+        return Err(AlignError::InvalidParams(
+            "patience must be greater than zero".into(),
+        ));
     }
     if let Some(s) = opts.sigma_max
         && (!s.is_finite() || s <= 0.0)
     {
-        return Err(format!("sigma_max is {s}, but must be finite and strictly positive").into());
+        return Err(AlignError::InvalidParams(format!(
+            "sigma_max is {s}, but must be finite and strictly positive"
+        )));
     }
     if !opts.max_distance.is_finite() || opts.max_distance <= 0.0 {
-        return Err(format!(
+        return Err(AlignError::InvalidParams(format!(
             "max_distance is {}, but must be finite and strictly positive",
             opts.max_distance
-        )
-        .into());
+        )));
     }
     if static_i >= groups.len() {
-        return Err(format!(
+        return Err(AlignError::InvalidParams(format!(
             "the static body index {} is out of range for {} bodies",
             static_i,
             groups.len()
-        )
-        .into());
+        )));
     }
     if let Some(p) = points
         .iter()
         .find(|p| p.group_i >= groups.len() || p.ref_i >= groups.len())
     {
-        return Err(format!(
+        return Err(AlignError::InvalidParams(format!(
             "an alignment point references body {} against body {}, but there are only {} bodies",
             p.group_i,
             p.ref_i,
             groups.len()
-        )
-        .into());
+        )));
     }
 
     Ok(())
@@ -388,7 +389,7 @@ fn solve_bundle(problem: MultiCurveProblem<'_>, opts: &MultiOptions2) -> Result<
 
     let (mut problem, termination) = run(&lm, problem);
     if !SolveQuality::from_termination(&termination).is_usable() {
-        return Err(format!("Failed to align bodies to each other: {termination:?}").into());
+        return Err(AlignError::InitialSolveFailed(format!("{termination:?}")).into());
     }
 
     let mut solves = vec![termination];

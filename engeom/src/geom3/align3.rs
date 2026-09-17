@@ -95,6 +95,7 @@ pub use self::multi_params::MultiParams3;
 pub use self::options::*;
 pub use self::params::*;
 pub use self::points_to_surface::*;
+pub use crate::common::AlignError;
 
 /// The result of projecting a single point onto a [`SurfaceTarget3`], used as the correspondence
 /// for that point during an alignment.

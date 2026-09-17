@@ -91,6 +91,20 @@ fn query(c: &mut Criterion) {
                     .sum::<usize>()
             })
         });
+
+        group.bench_with_input(
+            BenchmarkId::new("within_each", n),
+            &queries,
+            |b, queries| {
+                b.iter(|| {
+                    let mut count = 0usize;
+                    for q in queries.iter() {
+                        tree.within_each(q, radius, |_, _| count += 1);
+                    }
+                    count
+                })
+            },
+        );
     }
 
     group.finish();

@@ -54,9 +54,9 @@ pub use geom2::{
 
 // Extremely common 3D types
 pub use geom3::{
-    Aabb3, CloudIndex3, Curve3, CurveGroup3, CurveStation3, FaceAttrSet3, FieldKind3, FlatDomain,
-    HalfEdgeMesh3, Iso3, KdTree3, Line3, Manifold1Pos3, Mesh3, MeshData3, MeshView3,
-    NormalEstimates, NormalOrientation3, NormalSource3, OrientationReport3, PlanarMap,
+    Aabb3, Box3, Capsule3, CloudIndex3, Curve3, CurveGroup3, CurveStation3, FaceAttrSet3,
+    FieldKind3, FlatDomain, HalfEdgeMesh3, Iso3, KdTree3, Line3, Manifold1Pos3, Mesh3, MeshData3,
+    MeshView3, NormalEstimates, NormalOrientation3, NormalSource3, OrientationReport3, PlanarMap,
     PlanarSection, Plane3, PlaneFrame, Point3, PointAttrSet3, PointCloud3, PointCloudOverlap,
     ReconstructOpts3, ReconstructReport3, Sphere3, SurfacePoint3, SvdBasis3, UnitVec3,
     VOXEL_COHERENCE_ATTR, VOXEL_COUNT_ATTR, Vector3,

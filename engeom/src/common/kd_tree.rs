@@ -27,6 +27,14 @@ pub trait KdTreeSearch<const D: usize> {
     fn nearest(&self, point: &impl PCoords<D>, count: usize) -> Vec<(usize, f64)>;
     fn within(&self, point: &impl PCoords<D>, radius: f64) -> Vec<(usize, f64)>;
 
+    /// Calls `f` with the index and distance of every point within `radius` of `point`, without
+    /// collecting the results into a vector. The radius is inclusive, and the callback receives
+    /// the same Euclidean distance reported by `within`. The visitation order is unspecified.
+    ///
+    /// This allocation-free counterpart to `within` is intended for hot loops that only need to
+    /// count, test, or accumulate over the neighbors.
+    fn within_each<F: FnMut(usize, f64)>(&self, point: &impl PCoords<D>, radius: f64, f: F);
+
     fn len(&self) -> usize;
     fn is_empty(&self) -> bool {
         self.len() == 0
@@ -132,6 +140,18 @@ impl<const D: usize> KdTreeSearch<D> for KdTree<D> {
             .collect()
     }
 
+    fn within_each<F: FnMut(usize, f64)>(&self, point: &impl PCoords<D>, radius: f64, mut f: F) {
+        if self.len == 0 {
+            return;
+        }
+
+        self.tree
+            .query(&Self::key(point))
+            .within::<SquaredEuclidean<f64>>(radius * radius)
+            .unsorted()
+            .visit(|found| f(found.item as usize, found.distance.sqrt()));
+    }
+
     /// Get the number of points in the kd-tree.
     fn len(&self) -> usize {
         self.len
@@ -193,6 +213,11 @@ impl<const D: usize> KdTreeSearch<D> for PartialKdTree<D> {
             .collect::<Vec<_>>()
     }
 
+    fn within_each<F: FnMut(usize, f64)>(&self, point: &impl PCoords<D>, radius: f64, mut f: F) {
+        self.tree
+            .within_each(point, radius, |i, d| f(self.index_map[i], d));
+    }
+
     /// Get the number of points in the kd-tree.
     fn len(&self) -> usize {
         self.tree.len()
@@ -205,7 +230,7 @@ mod tests {
     use crate::common::indices::index_vec;
     use crate::common::points::dist;
     use crate::tests::stanford_bun_2;
-    use crate::{Point2, Point3};
+    use crate::{Point2, Point3, Vector3};
     use approx::assert_relative_eq;
     use rand::prelude::SliceRandom;
 
@@ -371,6 +396,79 @@ mod tests {
         }
     }
 
+    /// Collects `within_each` into the same sorted form as `within` for comparison.
+    fn sorted_each<T: KdTreeSearch<3>>(tree: &T, q: &Point3, r: f64) -> Vec<(usize, f64)> {
+        let mut out = Vec::new();
+        tree.within_each(q, r, |i, d| out.push((i, d)));
+        out.sort_by_key(|a| a.0);
+        out
+    }
+
+    fn sorted_within<T: KdTreeSearch<3>>(tree: &T, q: &Point3, r: f64) -> Vec<(usize, f64)> {
+        let mut out = tree.within(q, r);
+        out.sort_by_key(|a| a.0);
+        out
+    }
+
+    fn assert_same_neighbors(a: &[(usize, f64)], b: &[(usize, f64)]) {
+        assert_eq!(a.len(), b.len());
+        for (x, y) in a.iter().zip(b.iter()) {
+            assert_eq!(x.0, y.0);
+            assert_relative_eq!(x.1, y.1, epsilon = 1e-12);
+        }
+    }
+
+    #[test]
+    fn kd_tree_within_each_matches_within_on_stanford_bun() {
+        let mesh = stanford_bun_2();
+        let vertices = mesh.points().to_vec();
+        let tree = KdTree::try_new(&vertices).expect("KD tree creation failed");
+        let search_dist = mesh.aabb().extents().x * 0.1;
+
+        for query in vertices.iter().step_by(7) {
+            // Offset the query so it does not lie on a vertex.
+            let q = query + Vector3::new(0.1, -0.2, 0.05) * search_dist;
+            assert_same_neighbors(
+                &sorted_each(&tree, &q, search_dist),
+                &sorted_within(&tree, &q, search_dist),
+            );
+        }
+    }
+
+    #[test]
+    fn kd_tree_within_each_inclusive_bound() {
+        let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(2.0, 0.0, 0.0)];
+        let tree = KdTree::try_new(&points).expect("KD tree creation failed");
+        let found = sorted_each(&tree, &Point3::origin(), 2.0);
+        assert_eq!(found.len(), 2);
+        assert_relative_eq!(found[1].1, 2.0);
+    }
+
+    #[test]
+    fn partial_kd_tree_within_each_maps_indices() -> Result<()> {
+        let mesh = stanford_bun_2();
+        let even = (0..mesh.points().len()).step_by(2).collect::<Vec<_>>();
+        let mask = IndexMask::try_from_indices(&even, mesh.points().len())?;
+        let partial_tree = PartialKdTree::try_new(mesh.points(), &mask)?;
+        let search_dist = mesh.aabb().extents().x * 0.05;
+
+        for q in mesh.points().iter().step_by(11) {
+            let each = sorted_each(&partial_tree, q, search_dist);
+            assert!(each.iter().all(|(i, _)| i % 2 == 0));
+            assert_same_neighbors(&each, &sorted_within(&partial_tree, q, search_dist));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn kd_tree_within_each_empty_tree_visits_nothing() {
+        let points: Vec<Point3> = Vec::new();
+        let tree = KdTree::try_new(&points).expect("KD tree creation failed");
+        let mut count = 0;
+        tree.within_each(&Point3::origin(), 10.0, |_, _| count += 1);
+        assert_eq!(count, 0);
+    }
+
     /// A radius query must return every point inside the radius at a point count large enough to
     /// matter, checked against brute force.
     ///
@@ -411,11 +509,19 @@ mod tests {
                 expected.len()
             );
 
+            let mut visited = Vec::new();
+            tree.within_each(&q, radius, |i, _| visited.push(i));
+
             expected.sort_unstable();
             actual.sort_unstable();
+            visited.sort_unstable();
             assert_eq!(
                 actual, expected,
                 "radius query missed or invented neighbors"
+            );
+            assert_eq!(
+                visited, expected,
+                "radius visitor missed or invented neighbors"
             );
         }
     }
