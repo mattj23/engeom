@@ -97,3 +97,7 @@ harness = false
 [[bench]]
 name = "kd_tree"
 harness = false
+
+[[bench]]
+name = "view_buffer"
+harness = false

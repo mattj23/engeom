@@ -44,11 +44,11 @@ pub use section::PlanarSection;
 pub use transverse::{TransverseOptions, TransversePlane};
 pub use view::MeshView3;
 
-use crate::io::write_tc_mesh_file;
 #[cfg(feature = "ply")]
 use crate::io::{PlyWriteOpts, write_ply_mesh};
 #[cfg(feature = "stl")]
 use crate::io::{StlWriteOpts, write_stl_mesh};
+use crate::io::{read_tc_mesh_with_solidity_file, write_tc_mesh_with_solidity_file};
 use std::path::Path;
 
 /// A struct that represents a point on the surface of a mesh, including the index of the face
@@ -594,9 +594,10 @@ impl Mesh3 {
         Self::from_data(MeshData3::load_tcmesh(path)?, is_solid)
     }
 
-    /// Write this mesh to a tolerance-compressed `.tcmesh` file, which carries geometry and
-    /// nothing else. See [`MeshData3::save_tcmesh`] for what the tolerance buys and for the vertex
-    /// renumbering the format performs.
+    /// Write this mesh to a tolerance-compressed `.tcmesh` file. The file contains the geometry
+    /// and the mesh's `is_solid` flag, but it does not contain point or face attributes. See
+    /// [`MeshData3::save_tcmesh`] for the effect of the tolerance and the vertex renumbering that
+    /// the format performs.
     ///
     /// # Arguments
     ///
@@ -605,8 +606,33 @@ impl Mesh3 {
     ///   as the coordinates
     ///
     /// returns: `Result<()>`, failing if the mesh carries any attributes
+    ///
+    /// The file records `is_solid` in its metadata so that [`Mesh3::load_tcmesh_recorded`] can
+    /// recover the value.
     pub fn save_tcmesh(&self, path: &Path, tol: f64) -> Result<()> {
-        write_tc_mesh_file(path, self, tol)
+        write_tc_mesh_with_solidity_file(path, self, tol, self.is_solid)
+    }
+
+    /// Load a triangle mesh from a tolerance-compressed `.tcmesh` file, taking `is_solid` from the
+    /// flag recorded in the file by [`Mesh3::save_tcmesh`].
+    ///
+    /// Use [`Mesh3::load_tcmesh`] to supply the flag explicitly, which also works for files that
+    /// do not record it.
+    ///
+    /// # Arguments
+    ///
+    /// * `path`: the path to the `.tcmesh` file
+    ///
+    /// returns: `Result<Mesh3>`, failing if the file does not record the solidity flag
+    pub fn load_tcmesh_recorded(path: &Path) -> Result<Self> {
+        let (data, is_solid) = read_tc_mesh_with_solidity_file(path)?;
+        let is_solid = is_solid.ok_or_else(|| {
+            format!(
+                "{} does not record whether the mesh is solid; use load_tcmesh and supply it",
+                path.display()
+            )
+        })?;
+        Self::from_data(data, is_solid)
     }
 }
 
@@ -1228,8 +1254,8 @@ mod tests {
     use parry3d_f64::query::SplitResult;
     use std::f64::consts::FRAC_PI_2;
 
-    /// `Mesh3` reaches the format through `MeshData3`, and the only thing it adds is the `is_solid`
-    /// flag, which the file does not carry and the caller therefore has to supply on load.
+    /// `load_tcmesh` takes the `is_solid` flag from the caller, overriding whatever the file
+    /// records.
     #[test]
     fn a_tcmesh_round_trips_and_is_solid_comes_from_the_caller() -> Result<()> {
         let mesh = Mesh3::create_sphere(1.0, 0.025)?;
@@ -1244,6 +1270,27 @@ mod tests {
         assert!(recovered.is_solid());
 
         assert!(!Mesh3::load_tcmesh(file.path(), false)?.is_solid());
+
+        Ok(())
+    }
+
+    #[test]
+    fn a_tcmesh_records_is_solid() -> Result<()> {
+        let tol = 1e-5;
+        let file = TempFile::new("tcmesh-recorded", "tcmesh");
+
+        let solid = Mesh3::create_sphere(1.0, 0.025)?;
+        solid.save_tcmesh(file.path(), tol)?;
+        assert!(Mesh3::load_tcmesh_recorded(file.path())?.is_solid());
+
+        let open = Mesh3::create_box(1.0, 2.0, 3.0, false);
+        open.save_tcmesh(file.path(), tol)?;
+        assert!(!Mesh3::load_tcmesh_recorded(file.path())?.is_solid());
+
+        // A file written without the flag cannot be loaded this way.
+        open.to_data().save_tcmesh(file.path(), tol)?;
+        assert!(Mesh3::load_tcmesh_recorded(file.path()).is_err());
+        assert!(Mesh3::load_tcmesh(file.path(), true)?.is_solid());
 
         Ok(())
     }

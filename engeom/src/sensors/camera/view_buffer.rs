@@ -7,7 +7,7 @@ use crate::geom3::IsoExtensions3;
 use crate::na::DMatrix;
 use crate::raster2::{Point2I, RasterMask};
 use crate::{Iso3, Mesh3, Point3, PointCloud3, SurfacePoint3, UnitVec3, Vector3};
-use parry3d_f64::query::{Ray, RayCast};
+use parry3d_f64::query::{Ray, RayCast, RayIntersection};
 use parry3d_f64::shape::FeatureId;
 use rayon::prelude::*;
 
@@ -21,8 +21,12 @@ struct PixelData {
     /// World-space surface normal, oriented back toward the camera.
     normal: Vector3,
 
-    /// Index of the triangle which was hit.
+    /// Index of the triangle that was hit, within the mesh identified by `mesh`.
     face: u32,
+
+    /// Index of the mesh that was hit. For a buffer from `render` this is always 0; for one from
+    /// `render_scene` it is the index into the scene slice.
+    mesh: u32,
 
     /// Whether the triangle was seen from the side its winding faces away from.
     backface: bool,
@@ -34,6 +38,7 @@ impl PixelData {
             depth: f64::NAN,
             normal: Vector3::zeros(),
             face: u32::MAX,
+            mesh: u32::MAX,
             backface: false,
         }
     }
@@ -56,9 +61,10 @@ impl PixelData {
 ///
 /// # Cost
 ///
-/// Rendering casts one ray per pixel, distributes image rows across threads, and uses roughly 48
-/// bytes of storage per pixel. A large sensor at full resolution is therefore expensive in both
-/// time and memory. For images other than the final result, a reduced resolution obtained from
+/// Rendering casts one ray per pixel (one per mesh per pixel for a scene), distributes image rows
+/// across threads, and uses roughly 56 bytes of storage per pixel. A large sensor at full
+/// resolution is therefore expensive in both time and memory. For images other than the final
+/// result, a reduced resolution obtained from
 /// [`Camera::rescaled`] is usually appropriate. Rescaling preserves the sensor's physical size,
 /// so the preview and full-resolution render have the same field of view. See
 /// [`Camera::rescaled`] for the warning about thresholds measured in pixels.
@@ -66,7 +72,7 @@ impl PixelData {
 pub struct ViewBuffer {
     camera: Camera,
     iso: Iso3,
-    target_face_count: usize,
+    face_counts: Vec<usize>,
     pixels: Vec<PixelData>,
 }
 
@@ -95,15 +101,83 @@ impl ViewBuffer {
         target: &Mesh3,
         obstruction: Option<&Mesh3>,
     ) -> Self {
-        let pinhole = camera.pinhole();
-        let width = camera.sensor.width_px as usize;
-        let height = camera.sensor.height_px as usize;
-        let face_count = target.faces().len();
-        let origin = iso.origin();
-
         // The rays and the meshes are both in world coordinates, so the shapes need no pose of
         // their own.
         let at_origin = Iso3::identity();
+
+        Self::cast_pixels(camera, iso, vec![target.faces().len()], |ray| {
+            let hit =
+                target
+                    .tri_mesh()
+                    .cast_ray_and_get_normal(&at_origin, ray, f64::MAX, false)?;
+
+            // The obstruction only matters nearer than the surface that was found, so the second
+            // cast is bounded by the first.
+            if let Some(ob) = obstruction
+                && ob
+                    .tri_mesh()
+                    .cast_ray(&at_origin, ray, hit.time_of_impact, false)
+                    .is_some()
+            {
+                return None;
+            }
+
+            Some((hit, 0))
+        })
+    }
+
+    /// Render a scene of several meshes, each with its own pose, recording at each pixel the
+    /// nearest surface of any of them along with which mesh it belongs to.
+    ///
+    /// Unlike the obstruction in `render`, every mesh here is recorded: a pixel that sees mesh `i`
+    /// in front of mesh `j` reports a hit on mesh `i`. The mesh index is available from
+    /// [`PixelHit::mesh`] and is the index into `scene`. The meshes are cast in place with their
+    /// poses, so nothing is copied or transformed.
+    ///
+    /// The same optics notes as `render` apply. An empty scene produces a buffer in which every
+    /// pixel is a miss.
+    ///
+    /// # Arguments
+    ///
+    /// * `camera`: the camera to look through, whose sensor sets the size of the buffer
+    /// * `iso`: the camera-to-world transform placing the camera in the scene
+    /// * `scene`: the meshes to render, each paired with the transform from its own coordinates
+    ///   to world coordinates
+    ///
+    /// returns: ViewBuffer
+    pub fn render_scene(camera: &Camera, iso: &Iso3, scene: &[(&Mesh3, Iso3)]) -> Self {
+        let face_counts = scene.iter().map(|(m, _)| m.faces().len()).collect();
+
+        Self::cast_pixels(camera, iso, face_counts, |ray| {
+            let mut best: Option<(RayIntersection, u32)> = None;
+            for (id, (mesh, pose)) in scene.iter().enumerate() {
+                // Each cast is bounded by the nearest hit so far, so a mesh entirely behind it is
+                // rejected early in the traversal.
+                let max_t = best.as_ref().map_or(f64::MAX, |(h, _)| h.time_of_impact);
+                if let Some(hit) = mesh
+                    .tri_mesh()
+                    .cast_ray_and_get_normal(pose, ray, max_t, false)
+                    && hit.time_of_impact < max_t
+                {
+                    best = Some((hit, id as u32));
+                }
+            }
+            best
+        })
+    }
+
+    /// Cast one ray through each pixel center and record the result of `cast`, which returns the
+    /// nearest intersection (in world coordinates) and the index of the mesh it belongs to.
+    fn cast_pixels(
+        camera: &Camera,
+        iso: &Iso3,
+        face_counts: Vec<usize>,
+        cast: impl Fn(&Ray) -> Option<(RayIntersection, u32)> + Sync,
+    ) -> Self {
+        let pinhole = camera.pinhole();
+        let width = camera.sensor.width_px as usize;
+        let height = camera.sensor.height_px as usize;
+        let origin = iso.origin();
 
         let mut pixels = vec![PixelData::miss(); width * height];
 
@@ -124,25 +198,9 @@ impl ViewBuffer {
                         Vector3::new(dx * axis_fraction, dy * axis_fraction, axis_fraction);
                     let ray = Ray::new(origin, iso * dir_cam);
 
-                    let Some(hit) = target.tri_mesh().cast_ray_and_get_normal(
-                        &at_origin,
-                        &ray,
-                        f64::MAX,
-                        false,
-                    ) else {
+                    let Some((hit, mesh)) = cast(&ray) else {
                         continue;
                     };
-
-                    // The obstruction only matters nearer than the surface that was found, so
-                    // the second cast is bounded by the first.
-                    if let Some(ob) = obstruction
-                        && ob
-                            .tri_mesh()
-                            .cast_ray(&at_origin, &ray, hit.time_of_impact, false)
-                            .is_some()
-                    {
-                        continue;
-                    }
 
                     let FeatureId::Face(feature) = hit.feature else {
                         continue;
@@ -150,6 +208,7 @@ impl ViewBuffer {
 
                     // A trimesh reports a back face by offsetting the index by the face count,
                     // which is the only record of which side of the surface was seen.
+                    let face_count = face_counts[mesh as usize];
                     let backface = feature as usize >= face_count;
                     let face = if backface {
                         feature - face_count as u32
@@ -161,6 +220,7 @@ impl ViewBuffer {
                         depth: hit.time_of_impact * axis_fraction,
                         normal: hit.normal.normalize(),
                         face,
+                        mesh,
                         backface,
                     };
                 }
@@ -169,7 +229,7 @@ impl ViewBuffer {
         Self {
             camera: *camera,
             iso: *iso,
-            target_face_count: face_count,
+            face_counts,
             pixels,
         }
     }
@@ -196,8 +256,27 @@ impl ViewBuffer {
 
     /// The number of faces in the target mesh which was rendered, which sets the length of the
     /// masks returned by `face_mask` and `face_mask_where`.
+    ///
+    /// For a buffer from `render_scene` this is the face count of mesh 0, or zero for an empty
+    /// scene. Use `face_count_of` for the others.
     pub fn target_face_count(&self) -> usize {
-        self.target_face_count
+        self.face_counts.first().copied().unwrap_or(0)
+    }
+
+    /// The number of meshes this view was rendered from: 1 for `render`, and the length of the
+    /// scene for `render_scene`.
+    pub fn mesh_count(&self) -> usize {
+        self.face_counts.len()
+    }
+
+    /// The number of faces in mesh `mesh_id`, which sets the length of the masks returned by
+    /// `face_mask_for` and `face_mask_where_for`.
+    ///
+    /// # Panics
+    ///
+    /// If `mesh_id` is not less than `mesh_count()`.
+    pub fn face_count_of(&self, mesh_id: usize) -> usize {
+        self.face_counts[mesh_id]
     }
 
     /// Convert a pixel coordinate into an index into the buffer, or `None` if it lies outside.
@@ -332,8 +411,20 @@ impl ViewBuffer {
 
     /// A mask over the faces of the target mesh marking every face which was seen by at least
     /// one pixel.
+    ///
+    /// For a buffer from `render_scene` the target is mesh 0; see `face_mask_for`.
     pub fn face_mask(&self) -> IndexMask {
         self.face_mask_where(|_| true)
+    }
+
+    /// A mask over the faces of mesh `mesh_id` marking every face which was seen by at least one
+    /// pixel.
+    ///
+    /// # Panics
+    ///
+    /// If `mesh_id` is not less than `mesh_count()`.
+    pub fn face_mask_for(&self, mesh_id: usize) -> IndexMask {
+        self.face_mask_where_for(mesh_id, |_| true)
     }
 
     /// A mask over the target mesh faces, marking every face which at least one pixel saw well
@@ -385,9 +476,34 @@ impl ViewBuffer {
     ///
     /// returns: IndexMask
     pub fn face_mask_where(&self, predicate: impl Fn(&PixelHit) -> bool) -> IndexMask {
-        let mut mask = IndexMask::new(self.target_face_count, false);
+        if self.face_counts.is_empty() {
+            return IndexMask::new(0, false);
+        }
+        self.face_mask_where_for(0, predicate)
+    }
+
+    /// A mask over the faces of mesh `mesh_id`. A face is marked when at least one pixel that sees
+    /// it satisfies the predicate. Pixels that saw other meshes are ignored. This is the
+    /// per-mesh form of `face_mask_where` for a buffer from `render_scene`.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh_id`: the index of the mesh in the scene
+    /// * `predicate`: decides whether a pixel counts as having usefully seen its face
+    ///
+    /// returns: IndexMask
+    ///
+    /// # Panics
+    ///
+    /// If `mesh_id` is not less than `mesh_count()`.
+    pub fn face_mask_where_for(
+        &self,
+        mesh_id: usize,
+        predicate: impl Fn(&PixelHit) -> bool,
+    ) -> IndexMask {
+        let mut mask = IndexMask::new(self.face_counts[mesh_id], false);
         for hit in self.iter_hits() {
-            if predicate(&hit) {
+            if hit.mesh() as usize == mesh_id && predicate(&hit) {
                 mask.set(hit.face() as usize, true);
             }
         }
@@ -420,9 +536,15 @@ impl PixelHit<'_> {
         self.data().depth
     }
 
-    /// The index of the face of the target mesh which was seen.
+    /// The index of the face which was seen, within the mesh reported by `mesh`.
     pub fn face(&self) -> u32 {
         self.data().face
+    }
+
+    /// The index of the mesh which was seen. Always 0 for a buffer from `render`; the index into
+    /// the scene slice for a buffer from `render_scene`.
+    pub fn mesh(&self) -> u32 {
+        self.data().mesh
     }
 
     /// Whether the face was seen from the side its winding faces away from, which on a closed
@@ -1043,6 +1165,106 @@ mod tests {
         assert_eq!(buffer.to_point_cloud().point_count(), 0);
         assert_eq!(buffer.face_mask().count_true(), 0);
         assert!(buffer.to_depth_matrix().iter().all(|v| v.is_nan()));
+    }
+
+    #[test]
+    fn a_single_mesh_scene_matches_render() {
+        let cam = wide_camera();
+        let iso = look_at(
+            &Point3::new(200.0, -300.0, 400.0),
+            &Point3::origin(),
+            &Vector3::z(),
+        )
+        .unwrap();
+        let mesh = crate::tests::stanford_bun_4();
+        let aabb = mesh.aabb();
+        let scaled = mesh.transform_copy(&Iso3::translation(
+            -aabb.center().x,
+            -aabb.center().y,
+            -aabb.center().z,
+        ));
+
+        let single = ViewBuffer::render(&cam.rescaled(0.5).unwrap(), &iso, &scaled, None);
+        let scene = ViewBuffer::render_scene(
+            &cam.rescaled(0.5).unwrap(),
+            &iso,
+            &[(&scaled, Iso3::identity())],
+        );
+
+        assert!(single.hit_count() > 0);
+        assert_eq!(single.hit_count(), scene.hit_count());
+        for (a, b) in single.pixels.iter().zip(scene.pixels.iter()) {
+            assert_eq!(a.is_hit(), b.is_hit());
+            if a.is_hit() {
+                assert_eq!(a.depth, b.depth);
+                assert_eq!(a.face, b.face);
+                assert_eq!(a.backface, b.backface);
+                assert_eq!(a.normal, b.normal);
+                assert_eq!(b.mesh, 0);
+            }
+        }
+        assert_eq!(
+            single.face_mask().to_indices(),
+            scene.face_mask().to_indices()
+        );
+    }
+
+    #[test]
+    fn the_nearer_scene_mesh_wins_and_is_identified() {
+        let cam = wide_camera();
+        let iso = looking_down(500.0);
+        let sphere = Mesh3::create_sphere(10.0, 0.05).unwrap();
+
+        // Mesh 0 is farther away and wider than mesh 1, which sits in front of its center.
+        let far = Iso3::translation(0.0, 0.0, 0.0);
+        let near = Iso3::translation(0.0, 0.0, 100.0);
+        let big = Mesh3::create_sphere(30.0, 0.05).unwrap();
+        let buffer = ViewBuffer::render_scene(&cam, &iso, &[(&big, far), (&sphere, near)]);
+
+        assert_eq!(buffer.mesh_count(), 2);
+        let mut seen = [0usize; 2];
+        for hit in buffer.iter_hits() {
+            seen[hit.mesh() as usize] += 1;
+            let p = hit.point();
+            let to_near = (p - Point3::new(0.0, 0.0, 100.0)).norm();
+            let to_far = p.coords.norm();
+            if hit.mesh() == 1 {
+                assert!((to_near - 10.0).abs() < 0.1);
+            } else {
+                assert!((to_far - 30.0).abs() < 0.2);
+                // A pixel on the large sphere must not have been able to see the small one.
+                let ray_dir = (p - iso.origin()).normalize();
+                let t = sphere.tri_mesh().cast_ray(
+                    &near,
+                    &Ray::new(iso.origin(), ray_dir),
+                    f64::MAX,
+                    false,
+                );
+                assert!(t.is_none_or(|t| t > (p - iso.origin()).norm()));
+            }
+            assert!((hit.face() as usize) < buffer.face_count_of(hit.mesh() as usize));
+        }
+        assert!(seen[0] > 0 && seen[1] > 0);
+
+        // The center pixel sees the top of the near sphere.
+        let center = buffer.at(Point2I::new(50, 50)).unwrap();
+        assert_eq!(center.mesh(), 1);
+        assert_relative_eq!(center.depth(), 390.0, epsilon = 0.1);
+
+        // Per-mesh masks only count their own mesh's pixels.
+        assert_eq!(buffer.face_mask_for(0).len(), big.faces().len());
+        assert_eq!(buffer.face_mask_for(1).len(), sphere.faces().len());
+        assert!(buffer.face_mask_for(1).count_true() > 0);
+    }
+
+    #[test]
+    fn an_empty_scene_is_all_misses() {
+        let cam = test_camera();
+        let buffer = ViewBuffer::render_scene(&cam, &looking_down(500.0), &[]);
+        assert_eq!(buffer.hit_count(), 0);
+        assert_eq!(buffer.mesh_count(), 0);
+        assert_eq!(buffer.target_face_count(), 0);
+        assert_eq!(buffer.face_mask().len(), 0);
     }
 
     #[test]

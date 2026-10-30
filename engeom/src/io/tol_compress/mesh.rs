@@ -22,11 +22,24 @@
 //! The format stores geometry only. Writing a mesh that carries attributes is an **error** naming
 //! them, rather than a silent drop or an opt-in discard, because the format will grow attribute
 //! support later and a file written today should not have quietly lost data by then.
+//!
+//! # Solidity
+//!
+//! Whether a mesh encloses a solid is a property of `Mesh3` rather than its geometry. Therefore,
+//! the plain functions do not write or read this property. The `_with_solidity` variants record
+//! it in the item's metadata under [`IS_SOLID`] and recover it during reading. A file written
+//! without this metadata returns `None`, and readers that do not recognize the key ignore it.
 
 use crate::{MeshData3, MeshView3, Point3, Result};
 use std::io::{Read, Write};
 use std::path::Path;
 use tol_compress::{Mesh3 as TcMesh, mesh as tc};
+
+/// The metadata key that stores a mesh's `is_solid` flag.
+///
+/// The key is namespaced because other file writers share the metadata map and could also use an
+/// unprefixed `is_solid` key.
+pub const IS_SOLID: &str = "engeom.is_solid";
 
 /// Refuse a mesh carrying attributes, naming what would be lost.
 ///
@@ -46,20 +59,33 @@ fn refuse_attributes(mesh: MeshView3<'_>) -> Result<()> {
 }
 
 /// A mesh as the storable container, refusing anything the format cannot represent.
-fn to_container(mesh: MeshView3<'_>) -> Result<TcMesh> {
+///
+/// The solidity flag is recorded in the metadata when one is given.
+fn to_container(mesh: MeshView3<'_>, is_solid: Option<bool>) -> Result<TcMesh> {
     refuse_attributes(mesh)?;
     let points = mesh.points().iter().map(|p| [p.x, p.y, p.z]).collect();
-    Ok(TcMesh::new(points, mesh.faces().to_vec()))
+    let mut item = TcMesh::new(points, mesh.faces().to_vec());
+    if let Some(solid) = is_solid {
+        item.metadata.insert(IS_SOLID.into(), solid.into());
+    }
+    Ok(item)
 }
 
-/// The inverse of [`to_container`].
-fn from_container(item: TcMesh) -> Result<MeshData3> {
+/// The inverse of [`to_container`], also returning the recorded solidity flag, if any.
+fn from_container(item: TcMesh) -> Result<(MeshData3, Option<bool>)> {
+    let is_solid = match item.metadata.get(IS_SOLID) {
+        None => None,
+        Some(v) => Some(v.as_bool().ok_or_else(|| {
+            format!("tcmesh file has a `{IS_SOLID}` metadata entry which is not a bool")
+        })?),
+    };
+
     let points = item
         .points
         .iter()
         .map(|p| Point3::new(p[0], p[1], p[2]))
         .collect();
-    MeshData3::new(points, item.faces)
+    Ok((MeshData3::new(points, item.faces)?, is_solid))
 }
 
 /// Serialize a mesh into the tcmesh format, writing to any [`Write`] sink.
@@ -81,7 +107,19 @@ pub fn write_tc_mesh_to<'a, W: Write>(
     mesh: impl Into<MeshView3<'a>>,
     tol: f64,
 ) -> Result<()> {
-    tc::write_one_to(writer, &to_container(mesh.into())?, tol)?;
+    tc::write_one_to(writer, &to_container(mesh.into(), None)?, tol)?;
+    Ok(())
+}
+
+/// Serializes a mesh into the tcmesh format and records its solidity flag in the item metadata
+/// under [`IS_SOLID`]. Otherwise identical to [`write_tc_mesh_to`].
+pub fn write_tc_mesh_with_solidity_to<'a, W: Write>(
+    writer: &mut W,
+    mesh: impl Into<MeshView3<'a>>,
+    tol: f64,
+    is_solid: bool,
+) -> Result<()> {
+    tc::write_one_to(writer, &to_container(mesh.into(), Some(is_solid))?, tol)?;
     Ok(())
 }
 
@@ -92,17 +130,48 @@ pub fn write_tc_mesh_to<'a, W: Write>(
 ///
 /// Use [`read_tc_mesh_file`] for the common case of reading from a file path.
 pub fn read_tc_mesh_from<R: Read>(reader: &mut R) -> Result<MeshData3> {
+    Ok(from_container(tc::read_one_from(reader)?)?.0)
+}
+
+/// Deserializes a mesh and its recorded solidity flag from a tcmesh-format byte stream. The flag
+/// is `None` when the file does not contain one. Otherwise identical to [`read_tc_mesh_from`].
+///
+/// # Errors
+///
+/// In addition to the errors of [`read_tc_mesh_from`], fails if the [`IS_SOLID`] entry is present
+/// but is not a bool.
+pub fn read_tc_mesh_with_solidity_from<R: Read>(
+    reader: &mut R,
+) -> Result<(MeshData3, Option<bool>)> {
     from_container(tc::read_one_from(reader)?)
 }
 
 /// Write a mesh to a tcmesh file at the given path. See [`write_tc_mesh_to`] for format details.
 pub fn write_tc_mesh_file<'a>(path: &Path, mesh: impl Into<MeshView3<'a>>, tol: f64) -> Result<()> {
-    tc::write_one_file(path, &to_container(mesh.into())?, tol)?;
+    tc::write_one_file(path, &to_container(mesh.into(), None)?, tol)?;
+    Ok(())
+}
+
+/// Writes a mesh and its solidity flag to a tcmesh file at the given path. See
+/// [`write_tc_mesh_with_solidity_to`].
+pub fn write_tc_mesh_with_solidity_file<'a>(
+    path: &Path,
+    mesh: impl Into<MeshView3<'a>>,
+    tol: f64,
+    is_solid: bool,
+) -> Result<()> {
+    tc::write_one_file(path, &to_container(mesh.into(), Some(is_solid))?, tol)?;
     Ok(())
 }
 
 /// Read a mesh from a tcmesh file at the given path. See [`read_tc_mesh_from`] for format details.
 pub fn read_tc_mesh_file(path: &Path) -> Result<MeshData3> {
+    Ok(from_container(tc::read_one_file(path)?)?.0)
+}
+
+/// Reads a mesh and its recorded solidity flag from a tcmesh file at the given path. See
+/// [`read_tc_mesh_with_solidity_from`].
+pub fn read_tc_mesh_with_solidity_file(path: &Path) -> Result<(MeshData3, Option<bool>)> {
     from_container(tc::read_one_file(path)?)
 }
 
@@ -192,6 +261,37 @@ mod tests {
             err.contains("face_labels"),
             "the error must name what would be lost, got: {err}"
         );
+    }
+
+    #[test]
+    fn solidity_round_trips_through_metadata() {
+        let mesh = stanford_bun_2().to_data();
+        for solid in [true, false] {
+            let mut buf = Vec::new();
+            write_tc_mesh_with_solidity_to(&mut buf, &mesh, 1e-4, solid).unwrap();
+            let (recovered, flag) =
+                read_tc_mesh_with_solidity_from(&mut Cursor::new(&buf)).unwrap();
+            assert_eq!(flag, Some(solid));
+            check_round_trip(&mesh, &recovered, 1e-4);
+
+            // The plain reader still reads it and ignores the flag.
+            assert!(read_tc_mesh_from(&mut Cursor::new(&buf)).is_ok());
+        }
+
+        let mut buf = Vec::new();
+        write_tc_mesh_to(&mut buf, &mesh, 1e-4).unwrap();
+        let (_, flag) = read_tc_mesh_with_solidity_from(&mut Cursor::new(&buf)).unwrap();
+        assert_eq!(flag, None);
+    }
+
+    #[test]
+    fn a_non_bool_solidity_entry_is_an_error() {
+        let mesh = stanford_bun_2().to_data();
+        let mut item = to_container((&mesh).into(), None).unwrap();
+        item.metadata.insert(IS_SOLID.into(), 1i64.into());
+        let mut buf = Vec::new();
+        tc::write_one_to(&mut buf, &item, 1e-4).unwrap();
+        assert!(read_tc_mesh_with_solidity_from(&mut Cursor::new(&buf)).is_err());
     }
 
     #[test]

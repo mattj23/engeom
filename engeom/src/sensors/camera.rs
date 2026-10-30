@@ -37,7 +37,8 @@ pub use view_buffer::{PixelHit, ViewBuffer};
 
 use crate::common::PCoords;
 use crate::geom3::IsoExtensions3;
-use crate::{Iso3, Mesh3, Point2, Point3, Result, Vector3};
+use crate::na::Vector4;
+use crate::{Aabb3, Iso3, Mesh3, Point2, Point3, Result, Vector3};
 use parry3d_f64::query::Ray;
 
 /// A physical camera: a [`Sensor`] positioned behind a [`ThinLens`] at the image distance that
@@ -451,12 +452,7 @@ impl Camera {
     ///
     /// returns: Result<[Point3; 8]>
     pub fn frustum_corners(&self, iso: &Iso3, near: f64, far: f64) -> Result<[Point3; 8]> {
-        if !near.is_finite() || near <= 0.0 {
-            return Err("frustum near distance must be a finite number greater than zero".into());
-        }
-        if !far.is_finite() || far <= near {
-            return Err("frustum far distance must be finite and greater than the near".into());
-        }
+        validate_near_far(near, far)?;
 
         let pinhole = self.pinhole();
         let w = self.sensor.width_px as f64;
@@ -480,6 +476,106 @@ impl Camera {
         }
 
         Ok(out)
+    }
+
+    /// Tests whether a world point lies inside the view volume between two distances along the
+    /// optical axis, the same volume whose corners `frustum_corners` returns.
+    ///
+    /// A point is inside when its axial distance is within `[near, far]` and it projects inside
+    /// the image, `[0, width] x [0, height]` in pixels. Both bounds are inclusive.
+    ///
+    /// # Arguments
+    ///
+    /// * `iso`: the camera-to-world transform
+    /// * `point`: the world point to test
+    /// * `near`: the distance along the optical axis to the near face, which must be greater than
+    ///   zero
+    /// * `far`: the distance along the optical axis to the far face, which must be greater than
+    ///   `near` and finite
+    ///
+    /// returns: Result<bool>, failing if `near` or `far` is invalid
+    pub fn frustum_contains(
+        &self,
+        iso: &Iso3,
+        point: &impl PCoords<3>,
+        near: f64,
+        far: f64,
+    ) -> Result<bool> {
+        validate_near_far(near, far)?;
+        let c = iso.inverse_transform_point(&Point3::from(point.coords()));
+        let planes = self.frustum_planes(near, far);
+        Ok(planes.iter().all(|pl| pl.dot(&c.to_homogeneous()) >= 0.0))
+    }
+
+    /// Tests whether an axis-aligned box in world coordinates might intersect the view volume
+    /// between two distances along the optical axis.
+    ///
+    /// The test is conservative: `false` means the box is certainly outside the volume, while
+    /// `true` means it intersects or lies close enough to an edge of the frustum that these
+    /// separating-plane checks cannot rule it out. A box is rejected when all of its corners lie
+    /// outside one face of the frustum, or when all of the frustum's corners lie outside one face
+    /// of the box. This is the usual culling test. It can return conservative false positives for
+    /// boxes near the frustum's edges and corners.
+    ///
+    /// # Arguments
+    ///
+    /// * `iso`: the camera-to-world transform
+    /// * `aabb`: the box to test, in world coordinates
+    /// * `near`: the distance along the optical axis to the near face, which must be greater than
+    ///   zero
+    /// * `far`: the distance along the optical axis to the far face, which must be greater than
+    ///   `near` and finite
+    ///
+    /// returns: Result<bool>, failing if `near` or `far` is invalid
+    pub fn aabb_intersects_frustum(
+        &self,
+        iso: &Iso3,
+        aabb: &Aabb3,
+        near: f64,
+        far: f64,
+    ) -> Result<bool> {
+        validate_near_far(near, far)?;
+
+        // Test the box corners against each frustum face in camera coordinates.
+        let to_cam = iso.inverse();
+        let corners = aabb.vertices().map(|v| (to_cam * v).to_homogeneous());
+        for plane in self.frustum_planes(near, far).iter() {
+            if corners.iter().all(|c| plane.dot(c) < 0.0) {
+                return Ok(false);
+            }
+        }
+
+        // Test the frustum corners against each box face in world coordinates.
+        let frustum = self.frustum_corners(iso, near, far)?;
+        for axis in 0..3 {
+            if frustum.iter().all(|p| p[axis] < aabb.mins[axis])
+                || frustum.iter().all(|p| p[axis] > aabb.maxs[axis])
+            {
+                return Ok(false);
+            }
+        }
+
+        Ok(true)
+    }
+
+    /// The six faces of the view volume in camera coordinates, as homogeneous plane vectors which
+    /// are non-negative on the inside: left, right, top, bottom, near, far.
+    fn frustum_planes(&self, near: f64, far: f64) -> [Vector4<f64>; 6] {
+        let p = self.pinhole();
+        let w = self.sensor.width_px as f64;
+        let h = self.sensor.height_px as f64;
+
+        // A projected coordinate u = fx * x / z + cx lies in [0, w] for z > 0 exactly when
+        // fx * x + cx * z >= 0 and fx * x + (cx - w) * z <= 0, which keeps the tests free of any
+        // division by z.
+        [
+            Vector4::new(p.fx, 0.0, p.cx, 0.0),
+            Vector4::new(-p.fx, 0.0, w - p.cx, 0.0),
+            Vector4::new(0.0, p.fy, p.cy, 0.0),
+            Vector4::new(0.0, -p.fy, h - p.cy, 0.0),
+            Vector4::new(0.0, 0.0, 1.0, -near),
+            Vector4::new(0.0, 0.0, -1.0, far),
+        ]
     }
 
     /// The full horizontal angle of view, in radians.
@@ -646,6 +742,17 @@ fn lerp_to_near(inside: &Point3, outside: &Point3, near: f64) -> Point3 {
     let mut p = inside + (outside - inside) * t;
     p.z = near;
     p
+}
+
+/// Check the near and far distances of a view volume.
+fn validate_near_far(near: f64, far: f64) -> Result<()> {
+    if !near.is_finite() || near <= 0.0 {
+        return Err("frustum near distance must be a finite number greater than zero".into());
+    }
+    if !far.is_finite() || far <= near {
+        return Err("frustum far distance must be finite and greater than the near".into());
+    }
+    Ok(())
 }
 
 /// Create the camera-to-world isometry for a camera positioned at `eye` whose optical axis
@@ -1216,6 +1323,93 @@ mod tests {
         assert!(cam.frustum_corners(&iso, 100.0, 100.0).is_err());
         assert!(cam.frustum_corners(&iso, 100.0, 50.0).is_err());
         assert!(cam.frustum_corners(&iso, 100.0, f64::INFINITY).is_err());
+        Ok(())
+    }
+
+    fn frustum_test_pose() -> Iso3 {
+        look_at(
+            &Point3::new(30.0, -40.0, 500.0),
+            &Point3::new(5.0, 2.0, 0.0),
+            &Vector3::y(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn frustum_contains_agrees_with_the_corners() -> Result<()> {
+        let cam = test_camera();
+        let iso = frustum_test_pose();
+        let (near, far) = (100.0, 400.0);
+        let corners = cam.frustum_corners(&iso, near, far)?;
+        let center = Point3::from(corners.iter().map(|c| c.coords).sum::<Vector3>() / 8.0);
+
+        assert!(cam.frustum_contains(&iso, &center, near, far)?);
+        for c in corners.iter() {
+            // Pulled slightly toward the center, it is inside; pushed slightly away, it is not.
+            let inside = center + (c - center) * 0.999;
+            let outside = center + (c - center) * 1.001;
+            assert!(cam.frustum_contains(&iso, &inside, near, far)?);
+            assert!(!cam.frustum_contains(&iso, &outside, near, far)?);
+        }
+
+        // Along the optical axis, the near and far faces bound the volume.
+        let axis = |z: f64| iso * Point3::new(0.0, 0.0, z);
+        assert!(!cam.frustum_contains(&iso, &axis(99.0), near, far)?);
+        assert!(cam.frustum_contains(&iso, &axis(101.0), near, far)?);
+        assert!(cam.frustum_contains(&iso, &axis(399.0), near, far)?);
+        assert!(!cam.frustum_contains(&iso, &axis(401.0), near, far)?);
+        assert!(!cam.frustum_contains(&iso, &axis(-200.0), near, far)?);
+
+        // Agrees with projection for points in the depth range.
+        for (x, y) in [(10.0, 10.0), (-40.0, 30.0), (60.0, -55.0), (0.0, 80.0)] {
+            let world = iso * Point3::new(x, y, 250.0);
+            let px = cam.project(&world, &iso).unwrap();
+            let in_image = px.x >= 0.0
+                && px.x <= cam.sensor.width_px as f64
+                && px.y >= 0.0
+                && px.y <= cam.sensor.height_px as f64;
+            assert_eq!(cam.frustum_contains(&iso, &world, near, far)?, in_image);
+        }
+
+        assert!(cam.frustum_contains(&iso, &center, 0.0, far).is_err());
+        assert!(cam.frustum_contains(&iso, &center, near, near).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn aabb_frustum_intersection() -> Result<()> {
+        let cam = test_camera();
+        let iso = frustum_test_pose();
+        let (near, far) = (100.0, 400.0);
+        let at = |x: f64, y: f64, z: f64, r: f64| {
+            let c = iso * Point3::new(x, y, z);
+            Aabb3::from_half_extents(c, Vector3::repeat(r))
+        };
+
+        // Around a point inside.
+        assert!(cam.aabb_intersects_frustum(&iso, &at(0.0, 0.0, 250.0, 1.0), near, far)?);
+
+        // Behind the camera and beyond the far face.
+        assert!(!cam.aabb_intersects_frustum(&iso, &at(0.0, 0.0, -50.0, 10.0), near, far)?);
+        assert!(!cam.aabb_intersects_frustum(&iso, &at(0.0, 0.0, 500.0, 10.0), near, far)?);
+
+        // Straddling the near face.
+        assert!(cam.aabb_intersects_frustum(&iso, &at(0.0, 0.0, 100.0, 5.0), near, far)?);
+
+        // Off to the side of the image at mid-depth and just overlapping its edge.
+        let half_width = cam.footprint_at(250.0).unwrap().0 / 2.0;
+        let beyond = at(half_width + 20.0, 0.0, 250.0, 10.0);
+        let overlapping = at(half_width + 5.0, 0.0, 250.0, 10.0);
+        assert!(!cam.aabb_intersects_frustum(&iso, &beyond, near, far)?);
+        assert!(cam.aabb_intersects_frustum(&iso, &overlapping, near, far)?);
+
+        // A box that contains the whole frustum has no corner inside it.
+        assert!(cam.aabb_intersects_frustum(&iso, &at(0.0, 0.0, 250.0, 2000.0), near, far)?);
+
+        assert!(
+            cam.aabb_intersects_frustum(&iso, &at(0.0, 0.0, 250.0, 1.0), 10.0, 5.0)
+                .is_err()
+        );
         Ok(())
     }
 

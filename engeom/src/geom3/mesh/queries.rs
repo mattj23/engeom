@@ -4,9 +4,11 @@ use super::{Mesh3, MeshSurfPoint};
 use crate::common::barycentric::barycentric_point;
 use crate::common::points::dist;
 use crate::common::{IndexMask, PCoords};
-use crate::{Iso3, Plane3, Point3, Result, SurfacePoint3};
-use parry3d_f64::query::{PointProjection, PointQueryWithLocation, SplitResult};
+use crate::{Iso3, Plane3, Point3, Result, SurfacePoint3, UnitVec3};
+use parry3d_f64::query::{PointProjection, PointQueryWithLocation, Ray, RayCast, SplitResult};
+use parry3d_f64::shape::FeatureId;
 use parry3d_f64::shape::TrianglePointLocation;
+use rayon::prelude::*;
 use std::f64::consts::PI;
 
 impl Mesh3 {
@@ -123,12 +125,24 @@ impl Mesh3 {
         result.point
     }
 
+    /// Projects a test point onto the mesh and returns the projection only if the mesh lies within
+    /// `max_dist` of the point.
+    ///
+    /// Unlike `project_with_tol`, no angle test is applied, so a point beyond the boundary of an
+    /// open mesh that projects onto an edge or a vertex is still returned.
+    ///
+    /// # Arguments
+    ///
+    /// * `point`: the test point to project onto the mesh
+    /// * `max_dist`: the maximum search distance from the test point to find a projection
+    ///
+    /// returns: Option<(PointProjection, u32, TrianglePointLocation)>, holding the projection,
+    /// the index of the face it landed on, and where on that face it landed
     pub fn project_with_max_dist(
         &self,
         point: &impl PCoords<3>,
         max_dist: f64,
     ) -> Option<(PointProjection, u32, TrianglePointLocation)> {
-        // TODO: Needs test coverage
         let point = Point3::from(point.coords());
         self.shape
             .project_local_point_and_get_location_with_max_dist(&point, self.is_solid, max_dist)
@@ -210,6 +224,8 @@ impl Mesh3 {
     ///   surface normal at its projection
     /// * `transform`: an optional transform applied to each point before it is projected
     ///
+    /// The points are tested in parallel.
+    ///
     /// returns: `IndexMask` over `points`, set where the point is within tolerance of the mesh
     pub fn find_points_in_tol(
         &self,
@@ -218,17 +234,76 @@ impl Mesh3 {
         max_angle: f64,
         transform: Option<&Iso3>,
     ) -> IndexMask {
-        // TODO: Needs test coverage
+        let keep: Vec<bool> = points
+            .par_iter()
+            .map(|p| {
+                self.project_with_tol(p, max_dist, max_angle, transform)
+                    .is_some()
+            })
+            .collect();
+
         let mut result = IndexMask::new(points.len(), false);
-        for (i, point) in points.iter().enumerate() {
-            if self
-                .project_with_tol(point, max_dist, max_angle, transform)
-                .is_some()
-            {
-                result.set(i, true);
-            }
+        for (i, _) in keep.iter().enumerate().filter(|(_, k)| **k) {
+            result.set(i, true);
         }
         result
+    }
+
+    /// Casts a ray against the mesh and returns the distance to the first surface it strikes and
+    /// the index of the face that was struck. Returns `None` if the ray strikes nothing within
+    /// `max_t`.
+    ///
+    /// Faces are hit from either side, and the returned index is always a valid index into
+    /// `faces()`. The ray is cast against the surface regardless of `is_solid`, so a ray starting
+    /// inside a solid mesh reports the distance to the wall rather than zero.
+    ///
+    /// # Arguments
+    ///
+    /// * `origin`: the start of the ray
+    /// * `dir`: the direction of the ray; because it is a unit vector the returned value is a
+    ///   distance
+    /// * `max_t`: the largest distance along the ray to consider
+    ///
+    /// returns: Option<(f64, u32)>, the distance and the face index
+    pub fn cast_ray(
+        &self,
+        origin: &impl PCoords<3>,
+        dir: &UnitVec3,
+        max_t: f64,
+    ) -> Option<(f64, u32)> {
+        let ray = Ray::new(Point3::from(origin.coords()), dir.into_inner());
+        let hit = self
+            .shape
+            .cast_local_ray_and_get_normal(&ray, max_t, false)?;
+
+        let FeatureId::Face(feature) = hit.feature else {
+            return None;
+        };
+
+        // A trimesh reports a back face by offsetting the index by the face count.
+        let face_count = self.shape.indices().len() as u32;
+        let face = if feature >= face_count {
+            feature - face_count
+        } else {
+            feature
+        };
+
+        Some((hit.time_of_impact, face))
+    }
+
+    /// Casts many rays against the mesh in parallel. See [`Mesh3::cast_ray`] for the meaning of
+    /// each result.
+    ///
+    /// # Arguments
+    ///
+    /// * `rays`: the origin and unit direction of each ray
+    /// * `max_t`: the largest distance along each ray to consider
+    ///
+    /// returns: Vec<Option<(f64, u32)>>, in the same order as `rays`
+    pub fn cast_rays(&self, rays: &[(Point3, UnitVec3)], max_t: f64) -> Vec<Option<(f64, u32)>> {
+        rays.par_iter()
+            .map(|(o, d)| self.cast_ray(o, d, max_t))
+            .collect()
     }
 
     /// Split the mesh by a plane into the portions on the negative and positive sides.
@@ -285,6 +360,198 @@ mod tests {
     use crate::tests::stanford_bun_4;
     use approx::assert_relative_eq;
     use parry3d_f64::na::Vector3;
+
+    #[test]
+    fn cast_rays_agree_with_parry_on_bunny() {
+        use crate::common::random_geometry::RandomGeometry3;
+
+        let mesh = stanford_bun_4();
+        let aabb = mesh.aabb();
+        let center = aabb.center();
+        let radius = aabb.half_extents().norm() * 2.0;
+        let mut rg = RandomGeometry3::from_seed(21);
+
+        // Rays from a sphere around the bunny, aimed at jittered points inside its bounds.
+        let rays: Vec<(Point3, UnitVec3)> = (0..2000)
+            .map(|_| {
+                let origin = center + rg.unit_vec().into_inner() * radius;
+                let aim = center + rg.vector::<3>(aabb.half_extents().max());
+                (origin, UnitVec3::new_normalize(aim - origin))
+            })
+            .collect();
+
+        let results = mesh.cast_rays(&rays, f64::MAX);
+        let mut hits = 0;
+        for ((o, d), r) in rays.iter().zip(results.iter()) {
+            let direct =
+                mesh.tri_mesh()
+                    .cast_local_ray(&Ray::new(*o, d.into_inner()), f64::MAX, false);
+            match (r, direct) {
+                (Some((t, face)), Some(expected)) => {
+                    hits += 1;
+                    assert_eq!(*t, expected);
+                    assert!((*face as usize) < mesh.faces().len());
+
+                    // The face index identifies the triangle that contains the hit point.
+                    let p = o + d.into_inner() * *t;
+                    let tri = mesh.tri_mesh().triangle(*face);
+                    assert!(
+                        parry3d_f64::query::PointQuery::distance_to_local_point(&tri, &p, true)
+                            < 1e-9
+                    );
+                }
+                (None, None) => {}
+                _ => panic!("cast_ray disagrees with parry"),
+            }
+        }
+        assert!(hits > 100 && hits < rays.len());
+
+        // A ray pointing away from the bunny misses, as does one cut short.
+        let (o, d) = rays[0];
+        assert!(mesh.cast_ray(&o, &-d, f64::MAX).is_none());
+        assert!(mesh.cast_ray(&o, &d, 1e-6).is_none());
+    }
+
+    #[test]
+    fn cast_ray_from_inside_reports_the_back_face() {
+        let mesh = Mesh3::create_box(2.0, 2.0, 2.0, true);
+        let (t, face) = mesh
+            .cast_ray(&Point3::origin(), &Vector3::x_axis(), f64::MAX)
+            .unwrap();
+        assert_relative_eq!(t, 1.0, epsilon = 1e-12);
+        assert!((face as usize) < mesh.faces().len());
+        let tri = mesh.tri_mesh().triangle(face);
+        assert_relative_eq!(tri.center().x, 1.0, epsilon = 1e-12);
+    }
+
+    fn box2() -> Mesh3 {
+        Mesh3::create_box(2.0, 2.0, 2.0, false)
+    }
+
+    #[test]
+    fn project_with_max_dist_face_edge_vertex() {
+        let mesh = box2();
+
+        let (prj, _, loc) = mesh
+            .project_with_max_dist(&Point3::new(1.5, 0.1, 0.2), 0.6)
+            .unwrap();
+        assert_relative_eq!(prj.point, Point3::new(1.0, 0.1, 0.2), epsilon = 1e-12);
+        assert!(matches!(loc, TrianglePointLocation::OnFace(..)));
+        assert!(
+            mesh.project_with_max_dist(&Point3::new(1.5, 0.1, 0.2), 0.4)
+                .is_none()
+        );
+
+        // Off the side of an edge.
+        let (prj, id, _) = mesh
+            .project_with_max_dist(&Point3::new(1.3, 1.3, 0.2), 0.5)
+            .unwrap();
+        assert_relative_eq!(prj.point, Point3::new(1.0, 1.0, 0.2), epsilon = 1e-12);
+        assert!((id as usize) < mesh.faces().len());
+
+        // Off a corner.
+        let (prj, _, loc) = mesh
+            .project_with_max_dist(&Point3::new(1.2, 1.2, 1.2), 0.4)
+            .unwrap();
+        assert_relative_eq!(prj.point, Point3::new(1.0, 1.0, 1.0), epsilon = 1e-12);
+        assert!(matches!(loc, TrianglePointLocation::OnVertex(..)));
+        assert!(
+            mesh.project_with_max_dist(&Point3::new(1.2, 1.2, 1.2), 0.3)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn find_points_in_tol_distance_only() {
+        let mesh = box2();
+        let points = [
+            Point3::new(1.5, 0.0, 0.0),  // 0.5 from a face
+            Point3::new(0.0, -1.2, 0.3), // 0.2 from a face
+            Point3::new(1.3, 1.3, 0.0),  // 0.42 from an edge
+            Point3::new(1.2, 1.2, 1.2),  // 0.35 from a vertex
+            Point3::new(0.0, 0.0, 3.0),  // 2.0 from a face
+        ];
+
+        let mask = mesh.find_points_in_tol(&points, 0.45, PI, None);
+        assert_eq!(mask.len(), points.len());
+        assert_eq!(mask.to_indices(), vec![1, 2, 3]);
+
+        let mask = mesh.find_points_in_tol(&points, 0.3, PI, None);
+        assert_eq!(mask.to_indices(), vec![1]);
+    }
+
+    #[test]
+    fn find_points_in_tol_angle_rejects_edges_and_vertices() {
+        let mesh = box2();
+        let points = [
+            Point3::new(1.3, 0.0, 0.0), // face, angle 0
+            Point3::new(0.0, 0.0, 0.7), // inside, face, angle PI
+            Point3::new(1.3, 1.3, 0.0), // edge, 45 degrees
+            Point3::new(1.2, 1.2, 1.2), // vertex, 54.7 degrees
+        ];
+
+        let mask = mesh.find_points_in_tol(&points, 1.0, 0.1, None);
+        assert_eq!(mask.to_indices(), vec![0, 1]);
+
+        let mask = mesh.find_points_in_tol(&points, 1.0, PI / 4.0 + 0.01, None);
+        assert_eq!(mask.to_indices(), vec![0, 1, 2]);
+
+        let vertex_angle = (1.0 / 3.0_f64.sqrt()).acos();
+        let mask = mesh.find_points_in_tol(&points, 1.0, vertex_angle + 0.01, None);
+        assert_eq!(mask.to_indices(), vec![0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn find_points_in_tol_applies_the_transform() {
+        let mesh = box2();
+        let iso = Iso3::new(Vector3::new(5.0, -2.0, 1.0), Vector3::new(0.3, -0.2, 0.9));
+        let world = [
+            Point3::new(1.3, 0.0, 0.0),
+            Point3::new(1.3, 1.3, 0.0),
+            Point3::new(4.0, 0.0, 0.0),
+        ];
+
+        // Move the points away with the inverse, so the transform must be applied to find them.
+        let moved: Vec<Point3> = world.iter().map(|p| iso.inverse() * p).collect();
+        assert_eq!(
+            mesh.find_points_in_tol(&moved, 0.5, 0.1, None).count_true(),
+            0
+        );
+        let mask = mesh.find_points_in_tol(&moved, 0.5, 0.1, Some(&iso));
+        assert_eq!(mask.to_indices(), vec![0]);
+    }
+
+    #[test]
+    fn find_points_in_tol_matches_serial_on_bunny() {
+        use crate::common::random_geometry::RandomGeometry3;
+
+        let mesh = stanford_bun_4();
+        let aabb = mesh.aabb();
+        let center = aabb.center();
+        let extent = aabb.half_extents().max() * 1.2;
+        let mut rg = RandomGeometry3::from_seed(3);
+        let points: Vec<Point3> = (0..100_000)
+            .map(|_| center + rg.vector::<3>(extent))
+            .collect();
+        let iso = Iso3::new(Vector3::new(0.01, 0.0, -0.02), Vector3::new(0.0, 0.05, 0.0));
+        let max_dist = extent * 0.05;
+
+        for (angle, transform) in [(PI, None), (0.3, None), (0.3, Some(&iso))] {
+            let parallel = mesh.find_points_in_tol(&points, max_dist, angle, transform);
+            let serial: Vec<usize> = points
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| {
+                    mesh.project_with_tol(*p, max_dist, angle, transform)
+                        .is_some()
+                })
+                .map(|(i, _)| i)
+                .collect();
+
+            assert!(!serial.is_empty() && serial.len() < points.len());
+            assert_eq!(parallel.to_indices(), serial);
+        }
+    }
 
     #[test]
     fn distance_closest_to_unit_box_face() {

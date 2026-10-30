@@ -21,6 +21,8 @@
 //! - [`multi_mesh_adjustment`] simultaneously aligns several meshes to each other in one combined
 //!   solve, holding one static, with [`MultiParams3`] carrying the concatenated per-body
 //!   parameters and [`MultiOptions3`] controlling the solve.
+//! - [`rigid_from_correspondences`] computes the closed-form rigid transform between two sets of
+//!   corresponding points, useful as a seed when correspondences are known.
 //! - [`AlignInfo3`] asks how well a set of points constrains an alignment, exposes its
 //!   weak directions, and chooses D-optimal correspondence subsets for pruning.
 //!
@@ -66,6 +68,7 @@
 //! that comparison is easy to make.
 
 mod cloud;
+mod correspondences;
 mod information;
 pub mod jacobian;
 mod mesh;
@@ -86,6 +89,7 @@ use parry3d_f64::na::{Translation3, UnitQuaternion, Vector6};
 pub type AlignStorage3 = Vector6<f64>;
 
 pub use self::cloud::CloudTarget3;
+pub use self::correspondences::rigid_from_correspondences;
 pub use self::information::*;
 pub use self::mesh::*;
 pub use self::multi_mesh::{
