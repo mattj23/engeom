@@ -121,7 +121,10 @@ fn boundary_loops(boundary_map: HashMap<u32, u32>) -> Vec<Vec<u32>> {
                 working.push(next_id);
             }
         } else {
-            let start_id = *queue.iter().next().unwrap();
+            // Start each loop at its lowest vertex id. Taking the first item of the (randomly seeded)
+            // HashSet made the loop start, and with it every result built on the loop (boundary first
+            // flattening in particular), differ from one process to the next.
+            let start_id = *queue.iter().min().unwrap();
             working.push(start_id);
         }
     }
