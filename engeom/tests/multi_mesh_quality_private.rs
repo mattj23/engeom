@@ -2753,3 +2753,257 @@ fn diagnose_soft_modes() -> Result<()> {
     }
     Ok(())
 }
+
+// ================================================================================================
+// Slide (Y) scale
+// ================================================================================================
+
+/// The estimated linear deformation of one scan, in the laser scanner's own coordinates.
+///
+/// A rigid fit removes six degrees of freedom and none of them is a stretch, so any linear
+/// deformation of the measurement volume survives the floor fit intact. This recovers it.
+///
+/// The recovery is a linearization, which is sound here because the deviations are on the order of
+/// ten microns over a part sixty millimetres in radius: a strain of a few parts in ten thousand. A
+/// point `p` displaced by a linear map `D` plus a translation `t` moves the surface by
+/// `(D p + t) . n` along its normal, which is linear in the twelve unknowns and so is one least
+/// squares solve rather than a search.
+///
+/// The antisymmetric part of `D` is a rotation and the translation is a translation, so both are
+/// rigid and are estimated only to keep them from contaminating the rest. What matters is the
+/// symmetric part: its diagonal is the scale error on each axis, and its off-diagonal terms are
+/// shears.
+#[derive(Clone, Copy, Debug)]
+struct Deformation {
+    /// Scale error along scanner X, Y and Z, in parts per million.
+    scale_ppm: [f64; 3],
+
+    /// Shear in the YZ, XZ and XY planes, in parts per million.
+    shear_ppm: [f64; 3],
+
+    /// The median absolute deviation before and after removing the fitted deformation.
+    before: f64,
+    after: f64,
+}
+
+/// Recovers the linear deformation that best explains a scan's floor residual.
+///
+/// Everything is expressed in the scan's own coordinate frame, which is the laser scanner's, since
+/// that is the frame a machine error would be fixed in. Points are centred first, which costs
+/// nothing because the translation term absorbs it, and improves the conditioning of the solve.
+fn fit_deformation(points: &[Point3], normals: &[UnitVec3], devs: &[f64]) -> Option<Deformation> {
+    use engeom::na::{DMatrix, DVector};
+
+    if points.len() < 24 {
+        return None;
+    }
+
+    let centroid = Point3::from(
+        points.iter().map(|p| p.coords).sum::<engeom::Vector3>() / points.len() as f64,
+    );
+
+    let mut a = DMatrix::zeros(points.len(), 12);
+    let mut b = DVector::zeros(points.len());
+
+    for (i, ((p, n), d)) in points
+        .iter()
+        .zip(normals.iter())
+        .zip(devs.iter())
+        .enumerate()
+    {
+        let q = p - centroid;
+
+        // `(D q) . n` expands to a sum over the nine entries of D, each multiplied by one
+        // component of q and one of n.
+        for row in 0..3 {
+            for col in 0..3 {
+                a[(i, row * 3 + col)] = q[col] * n[row];
+            }
+        }
+        for k in 0..3 {
+            a[(i, 9 + k)] = n[k];
+        }
+
+        b[i] = *d;
+    }
+
+    let x = a.clone().svd(true, true).solve(&b, 1e-12).ok()?;
+
+    let d = |row: usize, col: usize| x[row * 3 + col];
+    let sym = |r: usize, c: usize| 0.5 * (d(r, c) + d(c, r));
+
+    // What the residual becomes once the fitted model is subtracted. If the deformation is real
+    // this drops substantially; if the model is describing noise it barely moves.
+    let predicted = &a * &x;
+    let mut before = devs.iter().map(|v| v.abs()).collect::<Vec<_>>();
+    let mut after = (0..devs.len())
+        .map(|i| (devs[i] - predicted[i]).abs())
+        .collect::<Vec<_>>();
+    before.sort_by(f64::total_cmp);
+    after.sort_by(f64::total_cmp);
+
+    Some(Deformation {
+        scale_ppm: [sym(0, 0) * 1.0e6, sym(1, 1) * 1.0e6, sym(2, 2) * 1.0e6],
+        shear_ppm: [sym(1, 2) * 1.0e6, sym(0, 2) * 1.0e6, sym(0, 1) * 1.0e6],
+        before: before[before.len() / 2],
+        after: after[after.len() / 2],
+    })
+}
+
+fn mean_and_sd(values: &[f64]) -> (f64, f64) {
+    let n = values.len() as f64;
+    let mean = values.iter().sum::<f64>() / n;
+    let sd = (values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / n).sqrt();
+    (mean, sd)
+}
+
+/// A copy of a loaded case with every scan stretched along scanner Y by `1 + ppm * 1e-6`, both the
+/// meshes and the frozen measurement points, and the floor refitted to match.
+fn with_y_scale(loaded: &LoadedCase, ppm: f64) -> Result<LoadedCase> {
+    let s = 1.0 + ppm * 1.0e-6;
+    let stretch = |p: &Point3| Point3::new(p.x, p.y * s, p.z);
+
+    let scans = loaded
+        .scans
+        .iter()
+        .map(|m| Mesh3::new(m.points().iter().map(stretch).collect(), m.faces().to_vec(), false))
+        .collect::<Vec<_>>();
+
+    let mut bench = loaded.bench.clone();
+    for scan in bench.scans.iter_mut() {
+        for p in scan.points.iter_mut() {
+            p.point = stretch(&p.point);
+        }
+        let on_ref = scan
+            .points
+            .iter()
+            .filter(|p| p.on_reference)
+            .map(|p| scan.floor * p.point)
+            .collect::<Vec<_>>();
+        scan.floor = gauge_fit(&loaded.reference, &on_ref)? * scan.floor;
+    }
+
+    Ok(LoadedCase {
+        name: loaded.name.clone(),
+        bench,
+        scans,
+        reference: loaded.reference.clone(),
+        cad_align: loaded.cad_align.clone(),
+    })
+}
+
+/// Diagnostic: what does the slide (Y) scale error cost the alignment?
+///
+/// Y is the one axis with a plain mechanism for being systematically wrong: X and Z come from the
+/// laser sensor's factory calibration, Y from pulse triggering on the slide that carries the
+/// sensor (a lead screw pitch and an electronic gear ratio). The deformation fit from August 2026
+/// (`e3a13d7`, removed in `d6bde28`, restored here) estimates a linear deformation of each scan
+/// against the reference, in the scanner's frame. Agreement across scans on one Y number, which
+/// each scan sees pointed a different way on the part, is the signature of a machine setting.
+///
+/// The second half asks what the error costs: every scan is stretched by the mean fitted Y scale
+/// and the whole chain is run again, floor, warm and cold, so the scores with and without the
+/// correction can be compared directly.
+///
+/// # Findings (2026-11-28, v0.5.0 plus the deterministic boundary loop fix)
+///
+/// - Every sample, on both designs, fits the same Y scale: -1502, -1539, -1597 and -1539 ppm
+///   (sd about 400 to 530 ppm over the scans). The scans are about 0.15 percent short along the
+///   slide, the signature of a machine setting rather than of the part.
+/// - X and Z are not centred on zero either: -320 to -790 ppm, about half of Y. Some of the
+///   contraction is common to all three axes (a scale difference between the laser scanner and
+///   the ATOS reference, or something else common to them), and Y carries an extra 800 to 1200 ppm
+///   on top of it.
+/// - Stretching every scan by +1500 to +1600 ppm (the opposite sign makes everything worse) lowers
+///   the floor by 10 to 14 percent and mutual consistency by 2 to 5 percent, and improves the
+///   reference fit:
+///
+/// | sample | cold ref median | cold ref p95 | warm ref median |
+/// | --- | --- | --- | --- |
+/// | 00 | 0.0196 to 0.0207 | 0.0768 to 0.0613 | 0.0192 to 0.0164 |
+/// | 01 | 0.0198 to 0.0174 | 0.0654 to 0.0622 | 0.0202 to 0.0168 |
+/// | 02 | 0.0269 to 0.0195 | 0.1105 to 0.0737 | 0.0249 to 0.0206 |
+/// | 03 | 0.0278 to 0.0167 | 0.0987 to 0.0657 | 0.0218 to 0.0210 |
+///
+/// The c412 design gains most, and with the correction its cold chain no longer trails the warm
+/// start: the uncorrected scale error appears to be what the soft modes were absorbing on samples
+/// 02 and 03 (see `diagnose_cold_seed` and `diagnose_soft_modes`).
+#[test]
+#[ignore]
+fn diagnose_y_scale() -> Result<()> {
+    for case in find_cases()?.iter() {
+        let loaded = LoadedCase::load(case)?;
+        let cad = case.cad()?;
+        let pre = case
+            .scans
+            .iter()
+            .map(|s| s.pre_align())
+            .collect::<Result<Vec<_>>>()?;
+
+        // Per-scan deformation against the reference, from the floor residuals
+        let floor = loaded.score(&loaded.floor())?;
+        let mut per_axis: [Vec<f64>; 3] = [vec![], vec![], vec![]];
+        let mut per_shear: [Vec<f64>; 3] = [vec![], vec![], vec![]];
+        let mut gains = Vec::new();
+        let mut offset = 0;
+        for scan in loaded.bench.scans.iter() {
+            let on_ref = scan.points.iter().filter(|p| p.on_reference).collect::<Vec<_>>();
+            let span = offset..offset + on_ref.len();
+            offset += on_ref.len();
+            let points = on_ref.iter().map(|p| p.point).collect::<Vec<_>>();
+            let normals = on_ref.iter().map(|p| p.normal).collect::<Vec<_>>();
+            if let Some(def) = fit_deformation(&points, &normals, &floor.reference_devs[span]) {
+                for k in 0..3 {
+                    per_axis[k].push(def.scale_ppm[k]);
+                    per_shear[k].push(def.shear_ppm[k]);
+                }
+                gains.push(100.0 * (def.before - def.after) / def.before);
+            }
+        }
+
+        println!("\n=== {} ===", loaded.name);
+        for (k, label) in ["X (sensor)", "Y (slide)", "Z (sensor)"].iter().enumerate() {
+            let (m, sd) = mean_and_sd(&per_axis[k]);
+            println!("  scale {label:<11} mean {m:>6.0} ppm, sd {sd:>5.0} ppm over {} scans", per_axis[k].len());
+        }
+        for (k, label) in ["YZ", "XZ", "XY"].iter().enumerate() {
+            let (m, sd) = mean_and_sd(&per_shear[k]);
+            println!("  shear {label:<11} mean {m:>6.0} ppm, sd {sd:>5.0} ppm");
+        }
+        let cells = per_axis[1].iter().map(|v| format!("{v:>6.0}")).collect::<Vec<_>>().join("");
+        println!("  Y per scan:{cells}");
+        println!(
+            "  per-scan linear deformation removes {:.1}% of the floor median on average",
+            gains.iter().sum::<f64>() / gains.len() as f64
+        );
+        let (mean_y, _) = mean_and_sd(&per_axis[1]);
+
+        println!(
+            "  {:>10} | floor ref.med | warm cons.med ref.med    p95 | cold cons.med ref.med    p95",
+            "stretch"
+        );
+        // Both signs are tried rather than reasoned about: getting a correction's direction
+        // backwards is easy, and the data can simply be asked.
+        for applied in [0.0, -mean_y, mean_y] {
+            let case_y = with_y_scale(&loaded, applied)?;
+            let fl = case_y.score(&case_y.floor())?;
+            let (warm, _) = run_multi_mesh(&case_y.scans, &case_y.cad_align)?;
+            let seed = align_each_with(&case_y, &cad, &pre, &AlignOptions3::default())?;
+            let (cold, _) = run_multi_mesh(&case_y.scans, &seed)?;
+            let w = case_y.score(&warm)?;
+            let c = case_y.score(&cold)?;
+            println!(
+                "  {:>+10.0} |        {:.4} |        {:.4}  {:.4} {:.4} |        {:.4}  {:.4} {:.4}",
+                applied,
+                fl.reference.median_abs,
+                w.consistency.median_abs,
+                w.reference.median_abs,
+                w.reference.p95,
+                c.consistency.median_abs,
+                c.reference.median_abs,
+                c.reference.p95,
+            );
+        }
+    }
+    Ok(())
+}
