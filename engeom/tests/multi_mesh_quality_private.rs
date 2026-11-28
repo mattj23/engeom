@@ -2431,3 +2431,129 @@ fn diagnose_pruned_alignment() -> Result<()> {
 
     Ok(())
 }
+
+// ================================================================================================
+// Cold-start seed
+// ================================================================================================
+
+/// Each scan fitted individually to `target` from its prealignment, as `align_each_to_cad` does,
+/// but with the per-scan fit's options as a parameter.
+fn align_each_with(
+    loaded: &LoadedCase,
+    target: &Mesh3,
+    pre: &[Iso3],
+    opts: &AlignOptions3,
+) -> Result<Vec<Iso3>> {
+    loaded
+        .bench
+        .scans
+        .iter()
+        .zip(pre.iter())
+        .map(|(scan, start)| {
+            let pts = scan.points.iter().map(|p| start * p.point).collect::<Vec<_>>();
+            let centroid = Point3::from(
+                pts.iter().map(|p| p.coords).sum::<engeom::Vector3>() / pts.len() as f64,
+            );
+            let params = AlignParams3::from_center(centroid, None);
+            let outcome = points_to_surface3(&pts, target, params, opts)?;
+            Ok(*outcome.alignment().full_transform() * start)
+        })
+        .collect()
+}
+
+/// Diagnostic: why does the cold chain land farther from the reference than the warm start?
+///
+/// On the c412 design (samples 02 and 03) the cold candidate matched the warm one on mutual
+/// consistency, as the gate requires, but scored 8 to 28 percent worse at the reference median.
+/// Both run the same solver, so the difference is either where the solve starts or whether it
+/// finishes. Each seed below is scored as it is and after a solve from it, and every solved result
+/// is compared with the warm result by the largest distance any measurement point moved.
+///
+/// - **cad**: the cold seed as the gate builds it, a robust (default options) fit of each scan to
+///   the CAD model.
+/// - **cad, no refine**: the same fit without MAGSAC refinement.
+/// - **v0.2.16**: the warm start.
+/// - **floor**: each scan fitted to the reference itself, the best shape any seed can carry.
+/// - **cold, re-solved**: the cold result solved again. If it moves toward warm, the first cold
+///   solve stopped short; if it stays, the solve converged to a different shape.
+///
+/// If the solved results keep the reference score of their seeds, the network of scans has a
+/// weak, nearly free deformation that mutual consistency does not pin, and the result inherits
+/// its shape from the seed.
+///
+/// # Findings (2026-11-28, v0.5.0 plus the deterministic boundary loop fix)
+///
+/// Neither explanation holds as posed. Medians in mm, ranges over the four samples:
+///
+/// | seed | seed ref | solved cons / ref | from warm |
+/// | --- | --- | --- | --- |
+/// | cad | 0.029-0.061 | 0.013 / 0.020-0.028 | 0.14-0.24 |
+/// | cad, no refine | 0.030-0.054 | 0.013 / 0.020-0.025 | 0.10-0.20 |
+/// | v0.2.16 | 0.019-0.023 | 0.013 / 0.019-0.025 | 0 |
+/// | floor | 0.014 | 0.013 / 0.019-0.024 | 0.09-0.21 |
+/// | cold, re-solved | 0.020-0.028 | 0.013 / 0.019-0.029 | 0.14-0.25 |
+///
+/// - The result does not inherit its seed's shape: from the floor, the best shape any seed can
+///   carry, the solve scores no better against the reference than from any other seed.
+/// - The solve does not finish at a fixed point either: solving the cold result again moves
+///   points another 0.1 to 0.2 mm and changes the reference score in either direction (sample_02
+///   0.0269 to 0.0292, sample_03 0.0278 to 0.0250) while mutual consistency does not move.
+///
+/// Every solve reaches the same consistency, about 0.013 mm, but in a different overall shape,
+/// up to about 0.25 mm apart, which the objective cannot tell apart. The network of scans appears
+/// to have weak deformation modes that mutual consistency leaves nearly free, plausibly because
+/// per-scan deformation of the measurement volume leaves no single shape in which every scan
+/// agrees. The warm/cold reference gap on samples 02 and 03 is a symptom of that, not a seed
+/// defect, and the warm/cold agreement gate cannot see it because it compares consistency only.
+#[test]
+#[ignore]
+fn diagnose_cold_seed() -> Result<()> {
+    for case in find_cases()?.iter() {
+        let loaded = LoadedCase::load(case)?;
+        let cad = case.cad()?;
+        let pre = case
+            .scans
+            .iter()
+            .map(|s| s.pre_align())
+            .collect::<Result<Vec<_>>>()?;
+
+        let (warm, _) = run_multi_mesh(&loaded.scans, &loaded.cad_align)?;
+        let cad_seed = align_each_with(&loaded, &cad, &pre, &AlignOptions3::default())?;
+        let (cold, _) = run_multi_mesh(&loaded.scans, &cad_seed)?;
+
+        let seeds: Vec<(&str, Vec<Iso3>)> = vec![
+            ("cad", cad_seed),
+            (
+                "cad, no refine",
+                align_each_with(&loaded, &cad, &pre, &AlignOptions3::no_refine())?,
+            ),
+            ("v0.2.16", loaded.cad_align.clone()),
+            ("floor", loaded.floor()),
+            ("cold, re-solved", cold.clone()),
+        ];
+
+        println!("=== {} ===", loaded.name);
+        println!(
+            "  {:<16} | seed cons.med ref.med    p95 | solved cons.med ref.med    p95 | vs warm   halt"
+            , "seed"
+        );
+        for (name, seed) in seeds.iter() {
+            let s0 = loaded.score(seed)?;
+            let (solved, outcome) = run_multi_mesh(&loaded.scans, seed)?;
+            let s1 = loaded.score(&solved)?;
+            println!(
+                "  {:<16} |      {:.4}  {:.4} {:.4} |        {:.4}  {:.4} {:.4} | {:.4}  {:?}",
+                name,
+                s0.consistency.median_abs,
+                s0.reference.median_abs,
+                s0.reference.p95,
+                s1.consistency.median_abs,
+                s1.reference.median_abs,
+                s1.reference.p95,
+                max_point_shift(&loaded.bench, &solved, &warm),
+                outcome.halt(),
+            );
+        }
+    }
+    Ok(())
+}
