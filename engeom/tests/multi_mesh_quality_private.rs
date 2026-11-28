@@ -2557,3 +2557,199 @@ fn diagnose_cold_seed() -> Result<()> {
     }
     Ok(())
 }
+
+// ================================================================================================
+// Soft modes of the scan network
+// ================================================================================================
+
+/// A rigid motion of every body, linearized: per body a translation of its centre and a rotation
+/// vector about it, as `6 * n` numbers.
+fn motion_of(delta: &[Iso3], centres: &[Point3]) -> engeom::na::DVector<f64> {
+    let mut v = engeom::na::DVector::zeros(6 * delta.len());
+    for (i, (d, c)) in delta.iter().zip(centres.iter()).enumerate() {
+        let t = d * c - c;
+        let w = d.rotation.scaled_axis();
+        for k in 0..3 {
+            v[6 * i + k] = t[k];
+            v[6 * i + 3 + k] = w[k];
+        }
+    }
+    v
+}
+
+/// Diagnostic: what can the scan network bend without the scans disagreeing?
+///
+/// Linearizes the simultaneous alignment at the warm solution with a point-to-plane jacobian over
+/// the solver's own correspondences (2 mm sampling, 1 mm gate), giving the information matrix `H`
+/// over `6 * n` parameters (a translation of each scan's centre and a rotation about it). The
+/// metric `M` is the mean squared displacement of the frozen measurement points, so the
+/// generalized eigenproblem `H v = lambda M v` puts every mode in the same units: the rise in the
+/// summed squared residual per mm^2 of mean squared point motion. Six modes are the whole group
+/// moving rigidly and come out at zero. The ones after them are the network's soft modes.
+///
+/// For each mode the table gives the rms rise in residual over the correspondences for a motion of
+/// 0.1 mm rms, which compares directly with the 0.013 mm consistency median, and how much of the
+/// observed difference between the warm and cold solutions (with the rigid part removed) the mode
+/// carries.
+///
+/// # Findings (2026-11-28, v0.5.0 plus the deterministic boundary loop fix)
+///
+/// - Exactly six modes are free, the rigid motion of the whole group. The softest internal mode
+///   costs 0.009 to 0.011 mm rms residual per 0.1 mm rms of motion, and the cost climbs steadily
+///   from there: the network is well posed, there is no free deformation.
+/// - With the rigid part removed, warm and cold differ by 0.009 to 0.041 mm rms of point motion
+///   (the 0.1 to 0.25 mm maximum shifts reported by `diagnose_cold_seed` are mostly the rigid
+///   motion of the whole group, which the reference score's gauge fit removes).
+/// - That difference sits in the softest few modes: 92 percent within five modes on samples 00
+///   and 03, 50 to 63 percent on 01 and 02. They are of two kinds, one collective bending of most
+///   scans, and single loosely attached scans moving nearly alone (#13 and #16 on the a2d9
+///   design, #11 on c412).
+/// - At the observed amplitudes those modes add about 0.001 to 0.004 mm rms of residual against a
+///   0.013 mm consistency median that is set by systematic per-scan error, so the objective cannot
+///   pin the group's shape more closely than about 0.01 to 0.04 mm rms. Re-solving with fresh
+///   correspondences and robust weights lands elsewhere within that band, which accounts for the
+///   warm/cold reference gap (up to about 0.006 mm at the median).
+#[test]
+#[ignore]
+fn diagnose_soft_modes() -> Result<()> {
+    use engeom::na::{DMatrix, DVector, Vector3};
+
+    for case in find_cases()?.iter() {
+        let loaded = LoadedCase::load(case)?;
+        let cad = case.cad()?;
+        let pre = case
+            .scans
+            .iter()
+            .map(|s| s.pre_align())
+            .collect::<Result<Vec<_>>>()?;
+
+        let (warm, _) = run_multi_mesh(&loaded.scans, &loaded.cad_align)?;
+        let seed = align_each_with(&loaded, &cad, &pre, &AlignOptions3::default())?;
+        let (cold, _) = run_multi_mesh(&loaded.scans, &seed)?;
+
+        let n = loaded.scans.len();
+        let dim = 6 * n;
+
+        // Body centres and the displacement metric, from the frozen points at the warm poses
+        let mut centres = Vec::with_capacity(n);
+        let mut m = DMatrix::<f64>::zeros(dim, dim);
+        let mut point_count = 0usize;
+        for (i, scan) in loaded.bench.scans.iter().enumerate() {
+            let pts = scan.points.iter().map(|p| warm[i] * p.point).collect::<Vec<_>>();
+            let c = Point3::from(pts.iter().map(|p| p.coords).sum::<Vector3<f64>>() / pts.len() as f64);
+            for p in pts.iter() {
+                let r = p - c;
+                // d = t + w x r = t - [r]x w
+                let mut g = DMatrix::<f64>::zeros(3, 6);
+                for k in 0..3 {
+                    g[(k, k)] = 1.0;
+                }
+                g[(0, 4)] = r.z;
+                g[(0, 5)] = -r.y;
+                g[(1, 3)] = -r.z;
+                g[(1, 5)] = r.x;
+                g[(2, 3)] = r.y;
+                g[(2, 4)] = -r.x;
+                let block = g.transpose() * &g;
+                let mut view = m.view_mut((6 * i, 6 * i), (6, 6));
+                view += &block;
+            }
+            point_count += pts.len();
+            centres.push(c);
+        }
+        m /= point_count as f64;
+
+        // Information matrix over the gated correspondences
+        let corr = build_correspondences(&loaded.scans, &warm, &GAPParams::defaults(MULTI_MESH_SPACING));
+        let rows = corr
+            .par_iter()
+            .filter_map(|ap| {
+                let p = warm[ap.mesh_i] * ap.mp.point();
+                let local = warm[ap.ref_i].inverse_transform_point(&p);
+                let s = loaded.scans[ap.ref_i].surface_closest_to(&local);
+                let q = warm[ap.ref_i] * s.point();
+                if (p - q).norm() > MULTI_MESH_MAX_DISTANCE {
+                    return None;
+                }
+                let nrm = warm[ap.ref_i].rotation * s.normal().into_inner();
+                let a = (p - centres[ap.mesh_i]).cross(&nrm);
+                let b = (q - centres[ap.ref_i]).cross(&nrm);
+                Some((ap.mesh_i, ap.ref_i, nrm, a, b))
+            })
+            .collect::<Vec<_>>();
+        let mut h = DMatrix::<f64>::zeros(dim, dim);
+        for (i, j, nrm, a, b) in rows.iter() {
+            let mut row = DVector::<f64>::zeros(dim);
+            for k in 0..3 {
+                row[6 * i + k] += nrm[k];
+                row[6 * i + 3 + k] += a[k];
+                row[6 * j + k] -= nrm[k];
+                row[6 * j + 3 + k] -= b[k];
+            }
+            h += &row * row.transpose();
+        }
+
+        // Generalized eigenproblem through the Cholesky factor of M
+        let l = m.clone().cholesky().ok_or("displacement metric is not positive definite")?.l();
+        let l_inv = l.clone().try_inverse().ok_or("singular Cholesky factor")?;
+        let a = &l_inv * &h * l_inv.transpose();
+        let eig = a.symmetric_eigen();
+        let mut order = (0..dim).collect::<Vec<_>>();
+        order.sort_by(|x, y| eig.eigenvalues[*x].total_cmp(&eig.eigenvalues[*y]));
+        // M-orthonormal modes
+        let modes = order
+            .iter()
+            .map(|&k| (eig.eigenvalues[k], l_inv.transpose() * eig.eigenvectors.column(k)))
+            .collect::<Vec<_>>();
+
+        // The observed cold - warm difference, rigid part removed
+        let delta = cold.iter().zip(warm.iter()).map(|(c, w)| c * w.inverse()).collect::<Vec<_>>();
+        let mut obs = motion_of(&delta, &centres);
+        for (_, u) in modes.iter().take(6) {
+            let coef = (u.transpose() * &m * &obs)[0];
+            obs -= u * coef;
+        }
+        let obs_norm2 = (obs.transpose() * &m * &obs)[0];
+
+        println!("=== {} ===  {} scans, {} correspondences", loaded.name, n, rows.len());
+        println!(
+            "  observed cold - warm (rigid removed): {:.4} mm rms point motion",
+            obs_norm2.sqrt()
+        );
+        println!("  mode | rms resid rise at 0.1 mm | share of observed | largest scan motions (rms mm, scan)");
+        let mut cumulative = 0.0;
+        for (k, (lambda, u)) in modes.iter().enumerate().take(18) {
+            let rise = (lambda.max(0.0) * 0.01 / rows.len() as f64).sqrt();
+            let coef = (u.transpose() * &m * &obs)[0];
+            let share = coef * coef / obs_norm2;
+            if k >= 6 {
+                cumulative += share;
+            }
+            // Per-scan rms motion of the frozen points for this (unit rms) mode
+            let mut per = (0..n)
+                .map(|i| {
+                    let mi = m.view((6 * i, 6 * i), (6, 6)) * point_count as f64
+                        / loaded.bench.scans[i].points.len() as f64;
+                    let ui = u.rows(6 * i, 6);
+                    ((ui.transpose() * mi * ui)[0].max(0.0).sqrt(), i)
+                })
+                .collect::<Vec<_>>();
+            per.sort_by(|x, y| y.0.total_cmp(&x.0));
+            let top = per
+                .iter()
+                .take(4)
+                .map(|(v, i)| format!("{v:.2} #{i}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            println!(
+                "  {:>4} | {:>12.5} mm | {:>6.1}% (cum {:>5.1}%) | {}",
+                k,
+                rise,
+                share * 100.0,
+                cumulative * 100.0,
+                top
+            );
+        }
+    }
+    Ok(())
+}
