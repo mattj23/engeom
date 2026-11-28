@@ -2,7 +2,7 @@
 
 use super::Mesh3;
 use crate::{Point3, Result};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 type EdgesFacesLoops = (Vec<[u32; 2]>, Vec<[u32; 3]>, Vec<Vec<u32>>);
 
@@ -26,6 +26,9 @@ pub struct MeshEdges<'a> {
 
     /// A list of the different boundaries in the mesh. Each boundary is a list of indices into the
     /// vertices list that form a loop.
+    ///
+    /// The result is deterministic for a given face list: the loops are ordered by their lowest
+    /// vertex index, and each loop ends at its lowest vertex index.
     pub boundary_loops: Vec<Vec<u32>>,
 }
 
@@ -106,7 +109,11 @@ pub fn unique_edges(all_edges: &[[u32; 2]]) -> Vec<([u32; 2], usize)> {
 fn boundary_loops(boundary_map: HashMap<u32, u32>) -> Vec<Vec<u32>> {
     let mut all_loops = Vec::new();
     let mut working = Vec::new();
-    let mut queue: HashSet<u32> = boundary_map.keys().copied().collect();
+
+    // An ordered set, so that each loop starts from the lowest vertex index not yet visited. With a
+    // hash set the start vertex and the order of the loops depended on the per-process hash seed,
+    // so anything built on the loops (boundary-first flattening, for one) changed between runs.
+    let mut queue: BTreeSet<u32> = boundary_map.keys().copied().collect();
 
     while !queue.is_empty() {
         if let Some(last_id) = working.last() {
@@ -121,7 +128,7 @@ fn boundary_loops(boundary_map: HashMap<u32, u32>) -> Vec<Vec<u32>> {
                 working.push(next_id);
             }
         } else {
-            let start_id = *queue.iter().next().unwrap();
+            let start_id = *queue.first().unwrap();
             working.push(start_id);
         }
     }
@@ -176,4 +183,33 @@ fn identify_edges(faces: &[[u32; 3]]) -> Result<EdgesFacesLoops> {
     let edges = unique_edge_count.iter().map(|(edge, _)| *edge).collect();
 
     Ok((edges, face_edges, loops))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boundary_loops_start_at_lowest_vertex_in_order() {
+        let faces = [[3, 4, 5], [0, 1, 2]];
+        let (_, _, loops) = identify_edges(&faces).unwrap();
+        assert_eq!(loops, vec![vec![2, 1, 0], vec![5, 4, 3]]);
+    }
+
+    #[test]
+    fn boundary_loops_are_repeatable() {
+        // Many separate triangles in a scrambled order. Each call builds a fresh set, which with a
+        // randomly seeded hash set would produce a different loop order from one call to the next.
+        let faces: Vec<[u32; 3]> = (0..40u32)
+            .map(|i| (i * 17) % 40)
+            .map(|i| [i * 3, i * 3 + 1, i * 3 + 2])
+            .collect();
+
+        let (_, _, first) = identify_edges(&faces).unwrap();
+        assert_eq!(first.len(), 40);
+        for _ in 0..20 {
+            let (_, _, again) = identify_edges(&faces).unwrap();
+            assert_eq!(again, first);
+        }
+    }
 }
