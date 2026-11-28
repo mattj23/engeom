@@ -2270,6 +2270,7 @@ fn build_correspondences(
         .flat_map(|&(mesh_i, ref_i)| {
             let t = start[ref_i].inv_mul(&start[mesh_i]);
             generate_alignment_points(&scans[mesh_i], &scans[ref_i], &t, sample)
+                .expect("generate_alignment_points only fails on an invalid sample spacing")
                 .into_iter()
                 .map(|mp| MeshAlignPoint::new(mesh_i, mp, ref_i, 1.0))
                 .collect::<Vec<_>>()
