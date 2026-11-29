@@ -2450,7 +2450,11 @@ fn align_each_with(
         .iter()
         .zip(pre.iter())
         .map(|(scan, start)| {
-            let pts = scan.points.iter().map(|p| start * p.point).collect::<Vec<_>>();
+            let pts = scan
+                .points
+                .iter()
+                .map(|p| start * p.point)
+                .collect::<Vec<_>>();
             let centroid = Point3::from(
                 pts.iter().map(|p| p.coords).sum::<engeom::Vector3>() / pts.len() as f64,
             );
@@ -2534,8 +2538,8 @@ fn diagnose_cold_seed() -> Result<()> {
 
         println!("=== {} ===", loaded.name);
         println!(
-            "  {:<16} | seed cons.med ref.med    p95 | solved cons.med ref.med    p95 | vs warm   halt"
-            , "seed"
+            "  {:<16} | seed cons.med ref.med    p95 | solved cons.med ref.med    p95 | vs warm   halt",
+            "seed"
         );
         for (name, seed) in seeds.iter() {
             let s0 = loaded.score(seed)?;
@@ -2635,8 +2639,13 @@ fn diagnose_soft_modes() -> Result<()> {
         let mut m = DMatrix::<f64>::zeros(dim, dim);
         let mut point_count = 0usize;
         for (i, scan) in loaded.bench.scans.iter().enumerate() {
-            let pts = scan.points.iter().map(|p| warm[i] * p.point).collect::<Vec<_>>();
-            let c = Point3::from(pts.iter().map(|p| p.coords).sum::<Vector3<f64>>() / pts.len() as f64);
+            let pts = scan
+                .points
+                .iter()
+                .map(|p| warm[i] * p.point)
+                .collect::<Vec<_>>();
+            let c =
+                Point3::from(pts.iter().map(|p| p.coords).sum::<Vector3<f64>>() / pts.len() as f64);
             for p in pts.iter() {
                 let r = p - c;
                 // d = t + w x r = t - [r]x w
@@ -2660,7 +2669,11 @@ fn diagnose_soft_modes() -> Result<()> {
         m /= point_count as f64;
 
         // Information matrix over the gated correspondences
-        let corr = build_correspondences(&loaded.scans, &warm, &GAPParams::defaults(MULTI_MESH_SPACING));
+        let corr = build_correspondences(
+            &loaded.scans,
+            &warm,
+            &GAPParams::defaults(MULTI_MESH_SPACING),
+        );
         let rows = corr
             .par_iter()
             .filter_map(|ap| {
@@ -2690,7 +2703,11 @@ fn diagnose_soft_modes() -> Result<()> {
         }
 
         // Generalized eigenproblem through the Cholesky factor of M
-        let l = m.clone().cholesky().ok_or("displacement metric is not positive definite")?.l();
+        let l = m
+            .clone()
+            .cholesky()
+            .ok_or("displacement metric is not positive definite")?
+            .l();
         let l_inv = l.clone().try_inverse().ok_or("singular Cholesky factor")?;
         let a = &l_inv * &h * l_inv.transpose();
         let eig = a.symmetric_eigen();
@@ -2699,11 +2716,20 @@ fn diagnose_soft_modes() -> Result<()> {
         // M-orthonormal modes
         let modes = order
             .iter()
-            .map(|&k| (eig.eigenvalues[k], l_inv.transpose() * eig.eigenvectors.column(k)))
+            .map(|&k| {
+                (
+                    eig.eigenvalues[k],
+                    l_inv.transpose() * eig.eigenvectors.column(k),
+                )
+            })
             .collect::<Vec<_>>();
 
         // The observed cold - warm difference, rigid part removed
-        let delta = cold.iter().zip(warm.iter()).map(|(c, w)| c * w.inverse()).collect::<Vec<_>>();
+        let delta = cold
+            .iter()
+            .zip(warm.iter())
+            .map(|(c, w)| c * w.inverse())
+            .collect::<Vec<_>>();
         let mut obs = motion_of(&delta, &centres);
         for (_, u) in modes.iter().take(6) {
             let coef = (u.transpose() * &m * &obs)[0];
@@ -2711,12 +2737,19 @@ fn diagnose_soft_modes() -> Result<()> {
         }
         let obs_norm2 = (obs.transpose() * &m * &obs)[0];
 
-        println!("=== {} ===  {} scans, {} correspondences", loaded.name, n, rows.len());
+        println!(
+            "=== {} ===  {} scans, {} correspondences",
+            loaded.name,
+            n,
+            rows.len()
+        );
         println!(
             "  observed cold - warm (rigid removed): {:.4} mm rms point motion",
             obs_norm2.sqrt()
         );
-        println!("  mode | rms resid rise at 0.1 mm | share of observed | largest scan motions (rms mm, scan)");
+        println!(
+            "  mode | rms resid rise at 0.1 mm | share of observed | largest scan motions (rms mm, scan)"
+        );
         let mut cumulative = 0.0;
         for (k, (lambda, u)) in modes.iter().enumerate().take(18) {
             let rise = (lambda.max(0.0) * 0.01 / rows.len() as f64).sqrt();
@@ -2866,7 +2899,13 @@ fn with_y_scale(loaded: &LoadedCase, ppm: f64) -> Result<LoadedCase> {
     let scans = loaded
         .scans
         .iter()
-        .map(|m| Mesh3::new(m.points().iter().map(stretch).collect(), m.faces().to_vec(), false))
+        .map(|m| {
+            Mesh3::new(
+                m.points().iter().map(stretch).collect(),
+                m.faces().to_vec(),
+                false,
+            )
+        })
         .collect::<Vec<_>>();
 
     let mut bench = loaded.bench.clone();
@@ -2947,7 +2986,11 @@ fn diagnose_y_scale() -> Result<()> {
         let mut gains = Vec::new();
         let mut offset = 0;
         for scan in loaded.bench.scans.iter() {
-            let on_ref = scan.points.iter().filter(|p| p.on_reference).collect::<Vec<_>>();
+            let on_ref = scan
+                .points
+                .iter()
+                .filter(|p| p.on_reference)
+                .collect::<Vec<_>>();
             let span = offset..offset + on_ref.len();
             offset += on_ref.len();
             let points = on_ref.iter().map(|p| p.point).collect::<Vec<_>>();
@@ -2964,13 +3007,20 @@ fn diagnose_y_scale() -> Result<()> {
         println!("\n=== {} ===", loaded.name);
         for (k, label) in ["X (sensor)", "Y (slide)", "Z (sensor)"].iter().enumerate() {
             let (m, sd) = mean_and_sd(&per_axis[k]);
-            println!("  scale {label:<11} mean {m:>6.0} ppm, sd {sd:>5.0} ppm over {} scans", per_axis[k].len());
+            println!(
+                "  scale {label:<11} mean {m:>6.0} ppm, sd {sd:>5.0} ppm over {} scans",
+                per_axis[k].len()
+            );
         }
         for (k, label) in ["YZ", "XZ", "XY"].iter().enumerate() {
             let (m, sd) = mean_and_sd(&per_shear[k]);
             println!("  shear {label:<11} mean {m:>6.0} ppm, sd {sd:>5.0} ppm");
         }
-        let cells = per_axis[1].iter().map(|v| format!("{v:>6.0}")).collect::<Vec<_>>().join("");
+        let cells = per_axis[1]
+            .iter()
+            .map(|v| format!("{v:>6.0}"))
+            .collect::<Vec<_>>()
+            .join("");
         println!("  Y per scan:{cells}");
         println!(
             "  per-scan linear deformation removes {:.1}% of the floor median on average",
