@@ -327,14 +327,19 @@ impl<R, const D: usize> Alignment<R, D> {
         &self.residuals
     }
 
-    /// Calculates the average residual of the alignment.
-    pub fn residual_mean(&self) -> f64 {
-        self.residuals.iter().sum::<f64>() / self.residuals.len() as f64
+    /// Calculates the average residual of the alignment, or `None` if it has no residuals.
+    ///
+    /// An alignment with no residuals is a normal outcome, not an error: in a multi-body
+    /// adjustment each residual belongs to the body on the moving side of its correspondence, so a
+    /// body which only ever serves as a reference, such as the one held static, has none.
+    pub fn residual_mean(&self) -> Option<f64> {
+        mean_and_stdev(&self.residuals).map(|(mean, _)| mean)
     }
 
-    /// Calculates the mean and standard deviation of the residuals of the alignment.
-    pub fn residual_mean_std_dev(&self) -> (f64, f64) {
-        mean_and_stdev(&self.residuals).unwrap()
+    /// Calculates the mean and (population) standard deviation of the residuals of the
+    /// alignment, or `None` if it has no residuals (see [`Self::residual_mean`]).
+    pub fn residual_mean_std_dev(&self) -> Option<(f64, f64)> {
+        mean_and_stdev(&self.residuals)
     }
 }
 
@@ -347,6 +352,28 @@ pub enum DistMode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use parry3d_f64::na::UnitComplex;
+
+    fn alignment_with(residuals: Vec<f64>) -> Alignment<UnitComplex<f64>, 2> {
+        let i = Isometry::identity();
+        Alignment::new(i, i, i, i, residuals)
+    }
+
+    #[test]
+    fn residual_statistics_of_an_alignment_with_residuals() {
+        let a = alignment_with(vec![1.0, 2.0, 3.0, 6.0]);
+        assert_eq!(a.residual_mean(), Some(3.0));
+        let (mean, std) = a.residual_mean_std_dev().unwrap();
+        assert_eq!(mean, 3.0);
+        assert!((std - 3.5f64.sqrt()).abs() < 1e-12);
+    }
+
+    #[test]
+    fn an_alignment_with_no_residuals_has_no_statistics() {
+        let a = alignment_with(Vec::new());
+        assert_eq!(a.residual_mean(), None);
+        assert_eq!(a.residual_mean_std_dev(), None);
+    }
 
     #[test]
     fn converged_terminations_are_classified() {

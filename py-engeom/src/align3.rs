@@ -252,24 +252,28 @@ impl Align3 {
         Array1::from_vec(self.inner.residuals().to_vec()).into_pyarray(py)
     }
 
-    /// The mean of the residuals.
+    /// The mean of the residuals, or `None` if the alignment has none (in a multi-body
+    /// adjustment, a body which only serves as a reference, such as the static one).
     #[getter]
-    pub fn residual_mean(&self) -> f64 {
+    pub fn residual_mean(&self) -> Option<f64> {
         self.inner.residual_mean()
     }
 
-    /// The mean and standard deviation of the residuals as a `(mean, std_dev)` tuple.
+    /// The mean and standard deviation of the residuals as a `(mean, std_dev)` tuple, or `None`
+    /// if the alignment has no residuals.
     #[getter]
-    pub fn residual_mean_std_dev(&self) -> (f64, f64) {
+    pub fn residual_mean_std_dev(&self) -> Option<(f64, f64)> {
         self.inner.residual_mean_std_dev()
     }
 
     pub fn __repr__(&self) -> String {
-        let (mean, std) = self.inner.residual_mean_std_dev();
-        format!(
-            "Align3(residual_mean={:.6}, residual_std_dev={:.6})",
-            mean, std
-        )
+        match self.inner.residual_mean_std_dev() {
+            Some((mean, std)) => format!(
+                "Align3(residual_mean={:.6}, residual_std_dev={:.6})",
+                mean, std
+            ),
+            None => "Align3(no residuals)".to_string(),
+        }
     }
 }
 

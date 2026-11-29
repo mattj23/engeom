@@ -126,13 +126,19 @@ class Align2:
         ...
 
     @property
-    def residual_mean(self) -> float:
-        """The mean of the residuals."""
+    def residual_mean(self) -> float | None:
+        """
+        The mean of the residuals, or `None` if the alignment has none. In a multi-body adjustment a
+        body which only serves as a reference, such as the static one, has no residuals of its own.
+        """
         ...
 
     @property
-    def residual_mean_std_dev(self) -> tuple[float, float]:
-        """The mean and standard deviation of the residuals."""
+    def residual_mean_std_dev(self) -> tuple[float, float] | None:
+        """
+        The mean and standard deviation of the residuals as a `(mean, std_dev)` tuple, or `None` if
+        the alignment has no residuals.
+        """
         ...
 
 
