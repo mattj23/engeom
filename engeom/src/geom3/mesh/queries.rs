@@ -4,8 +4,9 @@ use super::{Mesh3, MeshSurfPoint};
 use crate::common::barycentric::barycentric_point;
 use crate::common::points::dist;
 use crate::common::{IndexMask, PCoords};
-use crate::{Iso3, Plane3, Point3, Result, SurfacePoint3};
-use parry3d_f64::query::{PointProjection, PointQueryWithLocation, SplitResult};
+use crate::{Iso3, Plane3, Point3, Result, SurfacePoint3, UnitVec3};
+use parry3d_f64::partitioning::BvhNode;
+use parry3d_f64::query::{PointProjection, PointQuery, PointQueryWithLocation, SplitResult};
 use parry3d_f64::shape::TrianglePointLocation;
 use std::f64::consts::PI;
 
@@ -77,19 +78,26 @@ impl Mesh3 {
     /// return a descriptor which includes the face index, barycentric coordinates, and a
     /// point/normal combination.
     ///
+    /// Faces with no normal (zero area, or too thin for their normal to be computed) are skipped,
+    /// since there is no surface direction to report at them. Such a face has no surface of its
+    /// own: its closest point lies on an edge or vertex, so where a neighboring face shares that
+    /// edge or vertex the result is the same point, reported on the neighbor. The skip costs
+    /// nothing unless the closest face is one of these, and then one more search of the same kind.
+    ///
     /// # Arguments
     ///
     /// * `point`: the test point to seek the closest surface point to
     ///
     /// returns: MeshSurfPoint
+    ///
+    /// # Panics
+    ///
+    /// If no face of the mesh has a normal, there is no surface point to return.
     pub fn surface_closest_to(&self, point: &impl PCoords<3>) -> MeshSurfPoint {
         let point = Point3::from(point.coords());
-        let result = self
-            .shape
-            .project_local_point_and_get_location(&point, self.is_solid);
-        let (projection, (tri_id, location)) = result;
-        let triangle = self.shape.triangle(tri_id);
-        let normal = triangle.normal().expect("Triangle doesn't have a normal");
+        let (projection, (tri_id, location), normal) = self
+            .project_onto_face_with_normal(&point, f64::MAX)
+            .expect("surface_closest_to: no face of the mesh has a normal");
         let sp = SurfacePoint3::new(projection.point, normal);
         let bc = location
             .barycentric_coordinates()
@@ -100,6 +108,39 @@ impl Mesh3 {
             bc,
             sp,
         }
+    }
+
+    /// Project a point onto the closest face which has a normal, within `max_dist`, returning the
+    /// projection, the face and location on it, and the face's normal.
+    ///
+    /// The ordinary query runs first. Only if the face it finds has no normal does a second search
+    /// of the bounding volume tree run, which rejects such faces as it goes, so it still finds the
+    /// closest qualifying face rather than searching outward from the first answer.
+    fn project_onto_face_with_normal(
+        &self,
+        point: &Point3,
+        max_dist: f64,
+    ) -> Option<(PointProjection, (u32, TrianglePointLocation), UnitVec3)> {
+        let (projection, (tri_id, location)) = self
+            .shape
+            .project_local_point_and_get_location_with_max_dist(point, self.is_solid, max_dist)?;
+        if let Some(normal) = self.shape.triangle(tri_id).normal() {
+            return Some((projection, (tri_id, location), normal));
+        }
+
+        let (tri_id, (_, (projection, location, normal))) = self.shape.bvh().find_best(
+            max_dist,
+            |node: &BvhNode, _| node.aabb().distance_to_local_point(point, true),
+            |id, _| {
+                let triangle = self.shape.triangle(id);
+                let normal = triangle.normal()?;
+                let (projection, location) =
+                    triangle.project_local_point_and_get_location(point, self.is_solid);
+                let cost = dist(point, &projection.point);
+                Some((cost, (projection, location, normal)))
+            },
+        )?;
+        Some((projection, (tri_id, location), normal))
     }
 
     /// Find the closest point on the mesh surface to the specified point.
@@ -148,6 +189,10 @@ impl Mesh3 {
     /// A point lying on the surface itself always passes the angle test. Its offset from the
     /// projection is rounding noise with an arbitrary direction, so the angle is meaningless there.
     ///
+    /// As in `surface_closest_to`, faces with no normal are skipped: the projection is onto the
+    /// closest face that has one, so a degenerate face near the point does not cause it to be
+    /// rejected.
+    ///
     /// # Arguments
     ///
     /// * `point`: the test point to project onto the mesh
@@ -172,25 +217,14 @@ impl Mesh3 {
             point
         };
 
-        let result = self
-            .shape
-            .project_local_point_and_get_location_with_max_dist(&point, self.is_solid, max_dist);
-        if let Some((prj, (id, loc))) = result {
-            let local = point - prj.point;
-            let triangle = self.shape.triangle(id);
-            if let Some(normal) = triangle.normal() {
-                // At rounding level the offset has no meaningful direction, so the angle test is
-                // skipped rather than allowed to reject a point which is on the surface.
-                let on_surface = local.norm() <= 1.0e-12 * point.coords.norm().max(1.0);
-                let angle = normal.angle(&local).abs();
-                if on_surface || angle < max_angle || angle > PI - max_angle {
-                    Some((prj, id, loc))
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
+        let (prj, (id, loc), normal) = self.project_onto_face_with_normal(&point, max_dist)?;
+        let local = point - prj.point;
+        // At rounding level the offset has no meaningful direction, so the angle test is
+        // skipped rather than allowed to reject a point which is on the surface.
+        let on_surface = local.norm() <= 1.0e-12 * point.coords.norm().max(1.0);
+        let angle = normal.angle(&local).abs();
+        if on_surface || angle < max_angle || angle > PI - max_angle {
+            Some((prj, id, loc))
         } else {
             None
         }
@@ -285,6 +319,91 @@ mod tests {
     use crate::tests::stanford_bun_4;
     use approx::assert_relative_eq;
     use parry3d_f64::na::Vector3;
+
+    /// A unit square at z = 0 (faces 0 and 1), plus the given extra points and faces
+    fn square_with(extra_points: &[Point3], extra_faces: &[[u32; 3]]) -> Mesh3 {
+        let mut points = vec![
+            Point3::new(0.0, 0.0, 0.0),
+            Point3::new(1.0, 0.0, 0.0),
+            Point3::new(1.0, 1.0, 0.0),
+            Point3::new(0.0, 1.0, 0.0),
+        ];
+        points.extend_from_slice(extra_points);
+        let mut faces = vec![[0, 1, 2], [0, 2, 3]];
+        faces.extend_from_slice(extra_faces);
+        Mesh3::new(points, faces, false)
+    }
+
+    /// A zero-area face (three collinear points) hanging above the square, closer to the query
+    /// than the square is
+    fn square_with_floating_sliver() -> Mesh3 {
+        square_with(
+            &[
+                Point3::new(0.5, 0.5, 0.1),
+                Point3::new(0.6, 0.5, 0.1),
+                Point3::new(0.7, 0.5, 0.1),
+            ],
+            &[[4, 5, 6]],
+        )
+    }
+
+    #[test]
+    fn surface_closest_to_skips_a_face_with_no_normal() {
+        let mesh = square_with_floating_sliver();
+        assert!(mesh.tri_mesh().triangle(2).normal().is_none());
+        // The sliver is the closest face (0.9 away); the square is the closest one with a normal
+        let query = Point3::new(0.55, 0.5, 1.0);
+        assert_eq!(mesh.face_closest_to(&query), 2);
+
+        let closest = mesh.surface_closest_to(&query);
+        assert!(closest.face_index < 2, "face {}", closest.face_index);
+        assert_relative_eq!(
+            closest.sp.point,
+            Point3::new(0.55, 0.5, 0.0),
+            epsilon = 1.0e-12
+        );
+        assert_relative_eq!(closest.sp.normal.z.abs(), 1.0, epsilon = 1.0e-12);
+    }
+
+    #[test]
+    fn surface_closest_to_reports_a_collapsed_face_on_its_neighbor() {
+        // A face collapsed onto the square's corner (1, 1, 0): the corner is the closest point
+        // whichever face the search meets first, and it must come back with a real normal
+        let corner = Point3::new(1.0, 1.0, 0.0);
+        let mesh = square_with(&[corner, corner, corner], &[[4, 5, 6]]);
+        let closest = mesh.surface_closest_to(&Point3::new(1.5, 1.5, 0.2));
+        assert!(closest.face_index < 2, "face {}", closest.face_index);
+        assert_relative_eq!(closest.sp.point, corner, epsilon = 1.0e-12);
+        assert_relative_eq!(closest.sp.normal.z.abs(), 1.0, epsilon = 1.0e-12);
+    }
+
+    #[test]
+    #[should_panic(expected = "no face of the mesh has a normal")]
+    fn surface_closest_to_panics_when_no_face_has_a_normal() {
+        let points = vec![
+            Point3::new(0.0, 0.0, 0.0),
+            Point3::new(1.0, 0.0, 0.0),
+            Point3::new(2.0, 0.0, 0.0),
+        ];
+        let mesh = Mesh3::new(points, vec![[0, 1, 2]], false);
+        mesh.surface_closest_to(&Point3::new(0.5, 1.0, 0.0));
+    }
+
+    #[test]
+    fn project_with_tol_projects_past_a_face_with_no_normal() {
+        // The sliver is 0.05 from the query, the square 0.15; within 0.2 the square is found
+        // rather than the point being rejected because the sliver has no normal
+        let mesh = square_with_floating_sliver();
+        let query = Point3::new(0.55, 0.5, 0.15);
+        let (prj, id, _) = mesh
+            .project_with_tol(&query, 0.2, 0.1, None)
+            .expect("projected onto the square");
+        assert!(id < 2, "face {id}");
+        assert_relative_eq!(prj.point, Point3::new(0.55, 0.5, 0.0), epsilon = 1.0e-12);
+
+        // Within 0.1 only the sliver is in reach, so there is nothing to project onto
+        assert!(mesh.project_with_tol(&query, 0.1, 0.1, None).is_none());
+    }
 
     #[test]
     fn distance_closest_to_unit_box_face() {
