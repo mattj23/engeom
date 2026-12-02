@@ -5,7 +5,7 @@ mod laser_profile;
 
 use crate::{Iso3, Mesh3, PointCloud3};
 
-pub use laser_profile::{LaserProfile, LaserProfileGeom, PanningLaserProfile};
+pub use laser_profile::{EDGE_ON_TOLERANCE, LaserProfile, LaserProfileGeom, PanningLaserProfile};
 
 pub trait SimulatedPointSensor {
     /// Simulate the measurement of a sensor which produces a point cloud. The exact way that the
