@@ -1,5 +1,7 @@
 pub mod align3;
 pub mod attributes3;
+mod box3;
+mod capsule3;
 mod circle3;
 mod cone3;
 mod cubic_spline3;
@@ -26,6 +28,8 @@ use parry3d_f64::na::UnitQuaternion;
 use crate::common::surface_point::{SurfacePoint, SurfacePointCollection};
 use crate::common::svd_basis::SvdBasis;
 pub use attributes3::{Attr3, FaceAttrSet3, PointAttrSet3};
+pub use box3::Box3;
+pub use capsule3::Capsule3;
 pub use circle3::Circle3;
 pub use cone3::Cone3;
 pub use cubic_spline3::CubicSpline3;
@@ -41,7 +45,9 @@ use parry3d_f64::query::Ray;
 pub use planar_map::{PlanarMap, PlaneFrame};
 pub use plane3::Plane3;
 pub use point_cloud::{
-    CloudIndex3, PointCloud3, PointCloudOverlap, VOXEL_COHERENCE_ATTR, VOXEL_COUNT_ATTR,
+    CloudIndex3, FieldKind3, NormalEstimates, NormalOrientation3, NormalSource3,
+    OrientationReport3, PointCloud3, PointCloudOverlap, ReconstructOpts3, ReconstructReport3,
+    VOXEL_COHERENCE_ATTR, VOXEL_COUNT_ATTR,
 };
 pub use segment3::Segment3;
 pub use sphere3::Sphere3;

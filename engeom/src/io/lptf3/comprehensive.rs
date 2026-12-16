@@ -223,7 +223,7 @@ mod tests {
     /// sensor and that only the estimates facing away were changed, and return how many there were
     fn check_constrained(geom: &LaserProfileGeom) -> Result<usize> {
         let estimated = load_lptf3_comprehensive(&scan_path(), None, 16, None)?;
-        let constrained = load_lptf3_comprehensive(&scan_path(), None, 16, Some((&geom, None)))?;
+        let constrained = load_lptf3_comprehensive(&scan_path(), None, 16, Some((geom, None)))?;
 
         // The geometry alone drops nothing
         assert_eq!(constrained.points(), estimated.points());

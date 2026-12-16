@@ -26,7 +26,7 @@ pub mod vec_f64;
 mod voxel_grid;
 
 use crate::na::{Point, SVector, Unit};
-pub use align::{DistMode, RefinementHalt, SolveQuality, TerminationReason};
+pub use align::{AlignError, DistMode, RefinementHalt, SolveQuality, TerminationReason};
 pub use angles::*;
 pub use average::Averager;
 pub use barycentric::*;

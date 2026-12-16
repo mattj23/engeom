@@ -3,6 +3,7 @@ mod align2;
 mod align3;
 mod boundary2;
 mod bounding;
+mod camera;
 mod common;
 mod conversions;
 mod geom2;
@@ -14,6 +15,7 @@ mod point_cloud;
 mod raster;
 mod raster2;
 mod ray_casting;
+mod row_points;
 mod sensors;
 mod solve_report;
 mod svd_basis;
@@ -122,6 +124,8 @@ fn register_geom3(parent_module: &Bound<'_, PyModule>) -> PyResult<()> {
     child.add_function(wrap_pyfunction!(geom3::fit_spline_to_points, &child)?)?;
 
     child.add_class::<point_cloud::PointCloud3>()?;
+    child.add_class::<point_cloud::ReconstructReport3>()?;
+    child.add_class::<row_points::RowPointsScan3>()?;
 
     // Bounding and tools
     child.add_class::<bounding::Aabb3>()?;
@@ -206,6 +210,14 @@ fn register_sensor_module(parent_module: &Bound<'_, PyModule>) -> PyResult<()> {
 
     child.add_class::<sensors::LaserProfile>()?;
     child.add_class::<sensors::PanningLaserProfile>()?;
+
+    child.add_class::<camera::Sensor>()?;
+    child.add_class::<camera::ThinLens>()?;
+    child.add_class::<camera::PinholeCamera>()?;
+    child.add_class::<camera::Camera>()?;
+    child.add_class::<camera::ViewBuffer>()?;
+    child.add_function(wrap_pyfunction!(camera::look_at, &child)?)?;
+    child.add("WAVELENGTH_550NM_MM", camera::WAVELENGTH_550NM_MM)?;
 
     parent_module.add_submodule(&child)
 }

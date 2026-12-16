@@ -2662,6 +2662,38 @@ class Mesh3:
         """
         ...
 
+    @staticmethod
+    def load_tc_row_points(
+        file_path: str | Path,
+        take_every: int = 1,
+        look_scale: float | None = None,
+        weight_scale: float | None = None,
+        max_move: float | None = None,
+    ) -> Mesh3:
+        """
+        Read a `.tcrpf3` row-organized point file and mesh it by triangulating adjacent rows.
+
+        Points that belong to no face are discarded, so the point buffer is a subset of what
+        `PointCloud3.load_tc_row_points` returns for the same file.
+
+        The load keywords mean what they do for `load_lptf3`:
+
+        * If `take_every` is 1 (the default) and no smoothing parameters are given, every point is loaded.
+        * If `take_every` is greater than 1, the scan is thinned to approximately one point per N row pitches in
+          both directions, producing approximately square spacing.
+        * If `look_scale`, `weight_scale`, and `max_move` are all given, a Gaussian smoothing filter is applied
+          after thinning and uses the discarded full-resolution points. These three parameters form an
+          all-or-nothing group.
+
+        :param file_path: the path to the tcrpf3 file.
+        :param take_every: thin to approximately one point per N row pitches.
+        :param look_scale: the smoothing neighborhood size, as a multiple of the row spacing.
+        :param weight_scale: the Gaussian-weight sigma, as a fraction of the look distance.
+        :param max_move: the maximum smoothing displacement, in the file's length units.
+        :return: the loaded mesh.
+        """
+        ...
+
     def save_stl(self, path: str | Path, binary: bool = True, allow_attribute_loss: bool = False):
         """
         Write the mesh to an STL file, which carries geometry and nothing else.
@@ -5327,6 +5359,38 @@ class MeshData3:
         """
         ...
 
+    @staticmethod
+    def load_tc_row_points(
+        path: str | Path,
+        take_every: int = 1,
+        look_scale: float | None = None,
+        weight_scale: float | None = None,
+        max_move: float | None = None,
+    ) -> MeshData3:
+        """
+        Read a `.tcrpf3` row-organized point file and mesh it by triangulating adjacent rows.
+
+        Points that belong to no face are discarded, so the point buffer is a subset of what
+        `PointCloud3.load_tc_row_points` returns for the same file.
+
+        The load keywords mean what they do for `load_lptf3`:
+
+        * If `take_every` is 1 (the default) and no smoothing parameters are given, every point is loaded.
+        * If `take_every` is greater than 1, the scan is thinned to approximately one point per N row pitches in
+          both directions, producing approximately square spacing.
+        * If `look_scale`, `weight_scale`, and `max_move` are all given, a Gaussian smoothing filter is applied
+          after thinning and uses the discarded full-resolution points. These three parameters form an
+          all-or-nothing group.
+
+        :param path: the path to the tcrpf3 file.
+        :param take_every: thin to approximately one point per N row pitches.
+        :param look_scale: the smoothing neighborhood size, as a multiple of the row spacing.
+        :param weight_scale: the Gaussian-weight sigma, as a fraction of the look distance.
+        :param max_move: the maximum smoothing displacement, in the file's length units.
+        :return: the loaded mesh.
+        """
+        ...
+
     @property
     def points(self) -> NDArray[float]:
         """
@@ -5846,6 +5910,147 @@ class MeshData3:
         ...
 
 
+class RowPointsScan3:
+    """
+    A scan whose points are grouped into the rows produced by a rasterizing sensor. This is the in-memory form of a
+    `.tcrpf3` file.
+
+    Use this type to read and write the row structure. To process the geometry, load the file as `PointCloud3` or
+    `Mesh3`, which applies thinning and, for a mesh, row-strip triangulation.
+    """
+
+    @staticmethod
+    def from_rows(
+        rows: list[NDArray[float]],
+        ordinals: NDArray[numpy.uint32],
+        row_pitch: float,
+        *,
+        columns: list[NDArray[numpy.uint32]] | None = None,
+        col_pitch: float | None = None,
+        along: str = "x",
+        name: str | None = None,
+        metadata: dict[str, bool | int | float | str | bytes] | None = None,
+    ) -> RowPointsScan3:
+        """
+        Build a scan from its rows.
+
+        Each row is an (n, 3) point array with an ordinal that records its position in the sensor sweep. Ordinals
+        must strictly increase. A skipped row leaves an ordinal gap instead of causing later rows to be renumbered.
+
+        :param rows: one (n, 3) float64 array of points per row.
+        :param ordinals: a (rows,) uint32 array giving each row's position in the sweep.
+        :param row_pitch: the nominal distance between consecutive row ordinals.
+        :param columns: one (n,) uint32 array per row of each point's index across the row, if the sensor has one.
+        :param col_pitch: the nominal spacing between points along a row, if it is known.
+        :param along: which world axis varies along a row, "x" (the default) or "y".
+        :param name: an optional identifier, preserved through a round trip.
+        :param metadata: additional scan data, stored without interpretation.
+        :return: the scan, ready to be written.
+        """
+        ...
+
+    @staticmethod
+    def read(path: str | Path) -> RowPointsScan3:
+        """
+        Read a scan from a `.tcrpf3` file, without thinning or meshing it.
+
+        :param path: the path to the tcrpf3 file.
+        :return: the scan as it was written.
+        """
+        ...
+
+    def write(self, path: str | Path, tol: float) -> None:
+        """
+        Write the scan to a `.tcrpf3` file.
+
+        `tol` is the maximum round-trip position error for any point, in the coordinate units. The format uses the
+        narrowest storage width that guarantees this tolerance, so a looser `tol` produces a smaller file. When
+        studying the source data's quantization, set `tol` well below that quantization to make storage error
+        negligible.
+
+        :param path: the path to write to, which is overwritten if it exists.
+        :param tol: the largest acceptable round-trip position error for any point.
+        """
+        ...
+
+    @property
+    def row_count(self) -> int:
+        """
+        The number of rows in the scan.
+        """
+        ...
+
+    @property
+    def point_count(self) -> int:
+        """
+        The total number of points across every row.
+        """
+        ...
+
+    @property
+    def row_pitch(self) -> float:
+        """
+        The nominal distance between consecutive row ordinals.
+        """
+        ...
+
+    @property
+    def col_pitch(self) -> float | None:
+        """
+        The nominal spacing between points along a row, if the scan records one.
+        """
+        ...
+
+    @property
+    def along(self) -> str:
+        """
+        Which world axis varies along a row, "x" or "y".
+        """
+        ...
+
+    @property
+    def name(self) -> str | None:
+        """
+        The scan's name, if it has one.
+        """
+        ...
+
+    @property
+    def ordinals(self) -> NDArray[numpy.uint32]:
+        """
+        Each row's position in the sensor's sweep, as a (rows,) array of dtype uint32.
+        """
+        ...
+
+    @property
+    def metadata(self) -> dict[str, bool | int | float | str | bytes]:
+        """
+        Additional scan data recorded by the writer.
+
+        Row pitch, column pitch, and the along axis are exposed through attributes with those names and do not
+        appear in this dictionary.
+        """
+        ...
+
+    def row(self, index: int) -> NDArray[float]:
+        """
+        The points of one row, as an (n, 3) array of dtype float64.
+
+        :param index: the row's position in the scan, independent of its ordinal.
+        :return: the row's points.
+        """
+        ...
+
+    def row_columns(self, index: int) -> NDArray[numpy.uint32] | None:
+        """
+        The column indices of one row, or None if the scan has no column indices.
+
+        :param index: the row's position in the scan, independent of its ordinal.
+        :return: the row's column indices, as an (n,) array of dtype uint32.
+        """
+        ...
+
+
 class PointCloud3:
     """
     A 3D point cloud: a buffer of points and the per-point attributes attached to them.
@@ -5882,6 +6087,64 @@ class PointCloud3:
         connectivity. Use `MeshData3.load_ply` for those.
 
         :param path: the path to the PLY file.
+        :return: the loaded point data.
+        """
+        ...
+
+    @staticmethod
+    def load_pcd(
+            path: str | Path,
+            *,
+            invalid_normals: Literal["error", "drop_points", "drop_normals"] = "error",
+    ) -> PointCloud3:
+        """
+        Load a point cloud from a PCD file, the Point Cloud Library's format, preserving every field the file carries.
+
+        This method reads all three payload encodings: `ascii`, `binary`, and `binary_compressed`. It drops points
+        whose position is not finite because PCL marks the invalid cells of an organized cloud with NaN positions,
+        and a `PointCloud3` has no grid to hold them in. The method does not apply the file's `VIEWPOINT`, so the
+        points stay in their stored frame.
+
+        `normal_x`, `normal_y`, and `normal_z` become `point_normals`. The `rgb` or `rgba` field becomes
+        `point_colors`, with any alpha discarded. Every other field is carried as an open attribute under its own
+        name. A field with more than one value per point is split into `name_0`, `name_1`, and so on. Integer fields
+        become labels when every value fits in an unsigned 32-bit integer. The method refuses a 64-bit integer that
+        a double cannot represent exactly rather than rounding it.
+
+        :param path: the path to the PCD file.
+        :param invalid_normals: how to handle a point whose position is finite but whose normal has a non-finite
+            component or zero length, such as the NaN normals PCL's normal estimation writes for points with too few
+            neighbors. `"error"` refuses the file, `"drop_points"` removes those points along with all their
+            attributes, and `"drop_normals"` keeps every point but discards the normals of the whole cloud.
+        :return: the loaded point data.
+        """
+        ...
+
+    @staticmethod
+    def load_tc_row_points(
+        path: str | Path,
+        take_every: int = 1,
+        look_scale: float | None = None,
+        weight_scale: float | None = None,
+        max_move: float | None = None,
+    ) -> PointCloud3:
+        """
+        Read a `.tcrpf3` row-organized point file.
+
+        The load keywords mean what they do for `load_lptf3`:
+
+        * If `take_every` is 1 (the default) and no smoothing parameters are given, every point is loaded.
+        * If `take_every` is greater than 1, the scan is thinned to approximately one point per N row pitches in
+          both directions, producing approximately square spacing.
+        * If `look_scale`, `weight_scale`, and `max_move` are all given, a Gaussian smoothing filter is applied
+          after thinning and uses the discarded full-resolution points. These three parameters form an
+          all-or-nothing group.
+
+        :param path: the path to the tcrpf3 file.
+        :param take_every: thin to approximately one point per N row pitches.
+        :param look_scale: the smoothing neighborhood size, as a multiple of the row spacing.
+        :param weight_scale: the Gaussian-weight sigma, as a fraction of the look distance.
+        :param max_move: the maximum smoothing displacement, in the file's length units.
         :return: the loaded point data.
         """
         ...
@@ -6138,23 +6401,154 @@ class PointCloud3:
 
     def estimate_normals(
             self,
-            must_match: NDArray[float],
-            radius: float,
+            must_match: NDArray[float] | None = None,
+            radius: float | None = None,
+            *,
+            viewpoint: Iterable[float] | None = None,
+            viewpoints: NDArray[float] | None = None,
+            propagate_k: int | None = None,
     ) -> Tuple[NDArray[float], NDArray[float]]:
         """
         Estimate a normal at every point by fitting a plane to the neighbors within `radius`.
 
-        A plane fit recovers an axis rather than a direction and cannot resolve the sign on its own, which is why
-        `must_match` is required rather than optional: each estimated normal is flipped to agree with the
-        corresponding row. For scan data the usual choice is the vector from each point back toward the sensor.
+        A plane fit recovers an axis without a direction and cannot resolve the sign independently. Exactly one of
+        `must_match`, `viewpoint`, `viewpoints`, or `propagate_k` must specify the normal orientation.
+
+        `radius` is required despite its apparent default. It follows `must_match` because `must_match` was the only
+        orientation method in the original API, and reordering the arguments would break existing positional calls.
+        Pass `radius` by keyword when you do not supply `must_match`.
+
+        * `must_match` gives one direction per point. Each estimated normal is flipped to agree with its direction.
+        * `viewpoint` is a single position from which the surface was measured. A point cannot be seen from behind,
+          so every normal is oriented toward this position. Use this option when the scan records its origin.
+        * `viewpoints` is one position per point, for a scan taken while the sensor was moving.
+        * `propagate_k` links each point to that many nearest neighbors and propagates orientation agreement outward
+          from a seed. Use it for data without a known viewpoint. Twelve is a reasonable value. This method is a
+          heuristic: it seeds each connected piece by orienting the topmost point upward, and an incorrect seed
+          reverses the entire piece. It also assumes that sampling is fine relative to the rate of surface curvature;
+          orientation becomes nearly arbitrary where this assumption does not hold.
 
         Points with fewer than three neighbors within the radius are given `+Z` at zero confidence.
 
         :param must_match: an `(n, 3)` array of directions, one per point, which the estimates are flipped to agree
         with.
-        :param radius: the neighborhood radius used for the plane fit.
+        :param radius: the neighborhood radius used for the plane fit. Required, despite its default.
+        :param viewpoint: a single `(3,)` position the surface was measured from.
+        :param viewpoints: an `(n, 3)` array of positions, one per point.
+        :param propagate_k: how many neighbors to link each point to when propagating agreement.
         :return: a tuple of an `(n, 3)` array of unit normals and an `(n,)` array of confidences in `[0, 1]`, where
         low confidence means the neighborhood was not plane-like, as on an edge or in a sparse region.
+        :raises ValueError: if `radius` was left out, if the number of direction sources given is not exactly one, or
+        if a per-point array is the wrong length.
+        """
+        ...
+
+    def estimate_point_spacing(self) -> float:
+        """
+        The median distance from a point to its nearest neighbor.
+
+        Use this value to select a voxel size for `reconstruct_surface`. A grid much finer than the point spacing
+        provides no additional resolution and consumes memory in proportion to the cube of the size ratio. A much
+        coarser grid discards available scan detail. The median prevents a few distant outliers from shifting the
+        estimate, as they would shift the mean.
+
+        :return: the median nearest neighbor distance, or 0.0 for a cloud of fewer than two points.
+        """
+        ...
+
+    def reconstruct_surface(
+            self,
+            voxel_size: float,
+            *,
+            band_width: float = 2.0,
+            normal_radius: float | None = None,
+            viewpoint: Iterable[float] | None = None,
+            viewpoints: NDArray[float] | None = None,
+            propagate_k: int | None = None,
+            min_normal_confidence: float = 0.0,
+            repair: RepairOpts | None = None,
+            patch_filter: PatchFilter | None = None,
+            smooth_iterations: int = 0,
+    ) -> Tuple[MeshData3, ReconstructReport3]:
+        """
+        Reconstruct triangle-mesh data from this cloud.
+
+        This method creates a signed distance field by averaging each point's tangent plane over a weighted
+        neighborhood. It samples the field onto a narrow band of voxels around the points and extracts the surface
+        where the field crosses zero. It then repairs the raw triangles into a manifold mesh and optionally filters
+        and smooths the result. These operations work directly on point and face buffers.
+
+        ### Why the result is `MeshData3`
+
+        Reconstruction does not query a bounding volume hierarchy. Building the hierarchy for more than half a
+        million triangles takes longer than all other reconstruction stages combined, so this method returns
+        unaccelerated `MeshData3`. This also avoids building an unused hierarchy when the caller only writes the
+        result to a file or continues processing its buffers.
+
+        Call `result.to_mesh(is_solid=...)` when you need closest-point queries, ray casts, or deviation measurement.
+        The caller must select `is_solid` because reconstruction cannot determine whether the result encloses a
+        volume.
+
+        ### What the result promises
+
+        The surface is not closed, and the API makes no claim that it is. A scan sees one side of an object, so
+        reconstruction stops where the data stops and does not generate the missing surface.
+
+        Vertices lie near the measured points and are not necessarily coincident with them. Averaging reduces
+        measurement noise, but this method is unsuitable when every result vertex must be an actual measurement.
+
+        ### What to expect from it
+
+        Measured against the primitives the clouds were sampled from, at a voxel the same size as the point spacing:
+
+        | Shape | Reference to result | Result to reference | Pieces |
+        |---|---|---|---|
+        | Sphere | 0.04 voxels | 0.04 voxels | 1 |
+        | Cylinder | 0.32 voxels | 0.45 voxels | 28 |
+        | Box | 0.43 voxels | 0.93 voxels | 9 |
+
+        Smooth shapes reconstruct accurately. The field rounds sharp edges across its width, which moves the surface
+        and can separate it where the rounding pulls away from both faces. The resulting pieces represent valid
+        surface regions, so use `patch_filter` carefully.
+
+        ### Normals
+
+        Leave `normal_radius` unset to use the cloud's existing normals, which must be present and oriented. Set
+        `normal_radius` to estimate normals. In that case, exactly one of `viewpoint`, `viewpoints`, or `propagate_k`
+        must specify their orientation. See `estimate_normals` for details about each option.
+
+        An incorrectly oriented normal creates a region with the wrong field sign and a surface bubble in the mesh.
+        Reversing every normal turns the entire result inside out.
+
+        :param voxel_size: the grid spacing, in the units of the cloud, which sets the result resolution. It should
+        be at least the point spacing; see `estimate_point_spacing`.
+        :param band_width: how far the field reaches, in voxels. Must be at least 1.75, because a cell holding a
+        piece of surface has corners up to `sqrt(3)` voxels away from it and is left out if one of them was never
+        evaluated. Larger values smooth more and cost more.
+        :param normal_radius: the neighborhood radius for estimating normals, or `None` to use the cloud's existing
+        normals.
+        :param viewpoint: a single `(3,)` position the surface was measured from.
+        :param viewpoints: an `(n, 3)` array of positions, one per point.
+        :param propagate_k: how many neighbors to link each point to when propagating agreement.
+        :param min_normal_confidence: points whose normal confidence falls below this are left out of the field
+        entirely. A neighborhood too sparse to define a plane receives an arbitrary normal with zero confidence,
+        which can otherwise add an incorrectly signed contribution to the field. Zero keeps all points. This option
+        applies only when normals are estimated.
+        :param repair: the repair passes to run over the raw triangles. `None` runs
+        `RepairOpts.assuming_oriented_edges()`, which omits two passes made unnecessary by this extraction. Together,
+        these passes account for most of the repair cost. Pass `RepairOpts()` to run the full set, or
+        `RepairOpts.none()` to disable every pass, which can leave a nonmanifold mesh.
+        :param patch_filter: the connected patches to keep, or `None` to keep all patches. Use this option carefully
+        on shapes with sharp edges. A cylinder that reconstructs into 28 valid pieces is within 0.32 voxels of the
+        original as a whole. `PatchFilter.keep_largest()` removes a cap and increases that distance to 8.86 voxels.
+        Prefer a filter that defines debris explicitly, such as a minimum face count or area fraction, and compare
+        the patch count with the expected part geometry.
+        :param smooth_iterations: how many smoothing passes to run at the end. Zero leaves the surface as
+        extracted.
+        :return: a tuple of the unaccelerated mesh data and a report of what each stage did.
+        :raises ValueError: if the voxel size is not positive and finite, the band width is below 1.75, the cloud is
+        empty, the cloud has no normals when estimation is disabled, the confidence threshold removes all points,
+        or the field and grid produce no surface.
         """
         ...
 
@@ -6216,6 +6610,104 @@ class PointCloud3:
         ...
 
 
+class ReconstructReport3:
+    """
+    What a `PointCloud3.reconstruct_surface` call did at each stage.
+
+    The report helps diagnose reconstruction problems. A `components` value greater than one indicates that normal
+    orientation required a separate seed guess in multiple regions. A large `cells_skipped_unknown` value next to a
+    small `cells_visited` value indicates that the band was too thin to contain the surface.
+    """
+
+    @property
+    def points_used(self) -> int:
+        """
+        Points that contributed to the field after confidence filtering.
+        """
+        ...
+
+    @property
+    def points_dropped(self) -> int:
+        """
+        Points left out for falling below the confidence threshold.
+        """
+        ...
+
+    @property
+    def active_blocks(self) -> int:
+        """
+        Blocks of voxels the band covered.
+        """
+        ...
+
+    @property
+    def known_voxels(self) -> int:
+        """
+        Voxels the field wrote a value into.
+        """
+        ...
+
+    @property
+    def cells_visited(self) -> int:
+        """
+        Cells triangulated after all eight corners were evaluated.
+        """
+        ...
+
+    @property
+    def cells_skipped_unknown(self) -> int:
+        """
+        Cells omitted because they touch an unsupported voxel at the edge of the band.
+        """
+        ...
+
+    @property
+    def normals_flipped(self) -> int | None:
+        """
+        How many normals the orientation pass reversed, or `None` when the cloud arrived with its own normals.
+        """
+        ...
+
+    @property
+    def components(self) -> int | None:
+        """
+        The number of connected pieces that propagation seeded independently, or `None` when directions came from a
+        viewpoint or the cloud's existing normals.
+
+        A value greater than one is a warning. Each piece starts from a guessed orientation, and an incorrect guess
+        reverses the entire piece.
+        """
+        ...
+
+    @property
+    def raw_vertices(self) -> int:
+        """
+        Vertices produced by extraction before repair.
+        """
+        ...
+
+    @property
+    def raw_faces(self) -> int:
+        """
+        Faces produced by extraction before repair.
+        """
+        ...
+
+    @property
+    def repair(self) -> RepairReport | None:
+        """
+        What the repair passes changed, or `None` when every pass was turned off.
+        """
+        ...
+
+    @property
+    def faces(self) -> int:
+        """
+        Faces in the returned mesh.
+        """
+        ...
+
+
 class RepairOpts:
     """
     Which repair passes to attempt when building a `HalfEdgeMesh3` from measured data.
@@ -6245,6 +6737,30 @@ class RepairOpts:
             fan.
         :param orient_consistently: flip faces so that every face in a connected component agrees on which side is out.
         :param drop_isolated_vertices: drop points which no surviving face references.
+        """
+        ...
+
+    @staticmethod
+    def assuming_oriented_edges() -> RepairOpts:
+        """
+        Create an option set with every pass except the two that repair edge topology. Use it only for input known to
+        have each edge shared by at most two faces and each face wound consistently with its neighbors.
+
+        `PointCloud3.reconstruct_surface` uses this preset when no repair options are given. A mesh extracted from a
+        scalar field satisfies the condition by construction, so `resolve_nonmanifold_edges` and
+        `orient_consistently` search for defects that cannot occur. On a reconstruction of 100,000 points, these two
+        passes account for 83 percent of a full repair, while the full repair accounts for 80 percent of the total
+        reconstruction cost.
+
+        The preset still removes degenerate and duplicate faces, splits bowtie vertices, and removes isolated points
+        because the condition does not prevent these defects. A field value of exactly zero at a grid corner places
+        two vertices at the same position; a reconstructed box contained 2,518 resulting zero-area faces. Marching
+        cubes also does not guarantee vertex topology, and a reconstructed cylinder contained 123 bowtie vertices.
+
+        The preset does not verify the condition. A mesh with a folded or non-orientable region retains the fold. Use
+        the default constructor when the input's provenance is unknown.
+
+        :return: the new option set.
         """
         ...
 

@@ -3,7 +3,7 @@ use crate::geom3::circle3::Circle3;
 use crate::geom3::line3::Line3;
 use crate::geom3::plane3::Plane3;
 use crate::na::Matrix3;
-use crate::{Iso3, Point3, Result, SurfacePoint3, UnitVec3, Vector3};
+use crate::{Aabb3, Iso3, Point3, Result, SurfacePoint3, UnitVec3, Vector3};
 use std::ops;
 
 mod fitting;
@@ -141,6 +141,36 @@ impl Sphere3 {
     /// returns: Sphere3
     pub fn transformed_by(&self, iso: &Iso3) -> Self {
         Self::new(&(iso * self.center), self.radius)
+    }
+
+    /// Returns `true` if `test_point` lies inside the sphere or on its surface. The test compares
+    /// squared distances, so it performs no square root.
+    ///
+    /// # Arguments
+    ///
+    /// * `test_point`: a point in world space to test
+    ///
+    /// returns: bool
+    pub fn contains_point(&self, test_point: &impl PCoords<3>) -> bool {
+        let v = Point3::from(test_point.coords()) - self.center;
+        v.norm_squared() <= self.radius * self.radius
+    }
+
+    /// Returns the signed distance from `test_point` to the sphere's surface. The value is
+    /// negative inside the sphere, zero on the surface, and positive outside.
+    ///
+    /// # Arguments
+    ///
+    /// * `test_point`: a point in world space to test
+    ///
+    /// returns: f64
+    pub fn signed_distance(&self, test_point: &impl PCoords<3>) -> f64 {
+        (Point3::from(test_point.coords()) - self.center).norm() - self.radius
+    }
+
+    /// Returns the axis-aligned bounding box of the sphere.
+    pub fn aabb(&self) -> Aabb3 {
+        Aabb3::from_half_extents(self.center, Vector3::repeat(self.radius))
     }
 
     /// Returns the closest point on the sphere's surface to `test_point`, along with the outward
@@ -285,6 +315,41 @@ mod tests {
 
     fn offset_sphere() -> Sphere3 {
         Sphere3::new(&Point3::new(1.0, 2.0, 3.0), 2.0)
+    }
+
+    #[test]
+    fn contains_point_inside_surface_outside() {
+        let sphere = offset_sphere();
+        assert!(sphere.contains_point(&Point3::new(1.5, 2.0, 3.0)));
+        assert!(sphere.contains_point(&Point3::new(3.0, 2.0, 3.0)));
+        assert!(!sphere.contains_point(&Point3::new(3.0 + 1e-9, 2.0, 3.0)));
+    }
+
+    #[test]
+    fn signed_distance_sign_and_magnitude() {
+        let sphere = offset_sphere();
+        assert_relative_eq!(
+            sphere.signed_distance(&sphere.center),
+            -2.0,
+            epsilon = 1e-12
+        );
+        assert_relative_eq!(
+            sphere.signed_distance(&Point3::new(1.0, 2.0, 5.0)),
+            0.0,
+            epsilon = 1e-12
+        );
+        assert_relative_eq!(
+            sphere.signed_distance(&Point3::new(1.0, 5.0, 3.0)),
+            1.0,
+            epsilon = 1e-12
+        );
+    }
+
+    #[test]
+    fn aabb_bounds_sphere() {
+        let aabb = offset_sphere().aabb();
+        assert_relative_eq!(aabb.mins, Point3::new(-1.0, 0.0, 1.0), epsilon = 1e-12);
+        assert_relative_eq!(aabb.maxs, Point3::new(3.0, 4.0, 5.0), epsilon = 1e-12);
     }
 
     #[test]

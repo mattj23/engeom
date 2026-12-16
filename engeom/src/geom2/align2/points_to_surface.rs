@@ -1,6 +1,6 @@
 use crate::Result;
 use crate::common::SPCoords;
-use crate::common::align::{RefinementHalt, SolveQuality, TerminationReason};
+use crate::common::align::{AlignError, RefinementHalt, SolveQuality, TerminationReason};
 use crate::common::consensus::weights::{MagsacWeight, estimate_sigma_max};
 use crate::common::dist;
 use crate::geom2::Point2;
@@ -30,10 +30,12 @@ const RESIDUAL_DOF: usize = 2;
 ///
 /// # Failure
 ///
-/// An `Err` means there is no usable answer at all: the arguments were rejected, or the initial
-/// solve broke down numerically. Everything softer than that is reported on the returned
-/// [`AlignOutcome2`] rather than raised as an error, because in each case there is still a real
-/// alignment to hand back:
+/// An `Err` means there is no usable answer at all: the arguments were rejected, there were fewer
+/// points than free degrees of freedom, no point found a correspondence on the target, or the
+/// initial solve broke down numerically. Each of these is an [`AlignError`] inside the boxed
+/// error. Use `err.downcast_ref::<AlignError>()` to handle a specific variant. Recoverable
+/// conditions are reported on the returned [`AlignOutcome2`] because an alignment is still
+/// available:
 ///
 /// * A solve which exhausts its evaluation budget leaves behind the best parameters it found, so
 ///   the alignment is kept and the outcome reports [`crate::common::SolveQuality::Unconverged`].
@@ -57,20 +59,27 @@ pub fn points_to_surface2(
     params: AlignParams2,
     opts: &AlignOptions2,
 ) -> Result<AlignOutcome2> {
-    validate(points, opts)?;
+    validate(points, &params, opts)?;
 
     let lm = LevenbergMarquardt::<f64>::new().with_patience(opts.patience);
 
     // The first solve is unweighted. Its residuals are what the sigma_max estimate is drawn from,
     // since residuals taken before any alignment would describe the initial misplacement rather
     // than the noise.
-    let (mut problem, termination) =
-        solve(&lm, PointsToSurface2::new(points, target, params, opts));
+    let problem = PointsToSurface2::new(points, target, params, opts);
+
+    // With no weighted correspondences every residual is zero, and the solver would report
+    // convergence at the starting pose rather than failing.
+    if problem.target_weights.iter().all(|w| *w <= 0.0) {
+        return Err(AlignError::NoCorrespondences.into());
+    }
+
+    let (mut problem, termination) = solve(&lm, problem);
 
     // This is the one place a solve failure is fatal. There is no earlier result to fall back to,
     // so there is nothing to report.
     if !SolveQuality::from_termination(&termination).is_usable() {
-        return Err(format!("Failed to align points to surface: {termination:?}").into());
+        return Err(AlignError::InitialSolveFailed(format!("{termination:?}")).into());
     }
 
     let mut solves = vec![termination];
@@ -139,32 +148,52 @@ const N_PARAMS: usize = 3;
 
 /// Checks the arguments which the solver cannot recover from. These are caller mistakes rather
 /// than difficult data, so they are raised as errors instead of being reported on the outcome.
-fn validate(points: &[Point2], opts: &AlignOptions2) -> Result<()> {
+fn validate(
+    points: &[Point2],
+    params: &AlignParams2,
+    opts: &AlignOptions2,
+) -> std::result::Result<(), AlignError> {
+    let free = usize::from(params.dof.tx) + usize::from(params.dof.ty) + usize::from(params.dof.rz);
+    if free == 0 {
+        return Err(AlignError::InvalidParams(
+            "every degree of freedom is locked, so there is nothing to solve for".into(),
+        ));
+    }
+
+    if points.len() < free {
+        return Err(AlignError::TooFewPoints {
+            given: points.len(),
+            needed: free,
+        });
+    }
+
     if opts.patience == 0 {
-        return Err("patience must be greater than zero".into());
+        return Err(AlignError::InvalidParams(
+            "patience must be greater than zero".into(),
+        ));
     }
 
     if let Some(s) = opts.sigma_max
         && (!s.is_finite() || s <= 0.0)
     {
-        return Err(format!("sigma_max is {s}, but must be finite and strictly positive").into());
+        return Err(AlignError::InvalidParams(format!(
+            "sigma_max is {s}, but must be finite and strictly positive"
+        )));
     }
 
     if let Some(sigma) = opts.point_sigma {
         if sigma.len() != points.len() {
-            return Err(format!(
+            return Err(AlignError::InvalidParams(format!(
                 "point_sigma has {} entries but there are {} points",
                 sigma.len(),
                 points.len()
-            )
-            .into());
+            )));
         }
         if let Some(i) = sigma.iter().position(|s| !s.is_finite() || *s <= 0.0) {
-            return Err(format!(
+            return Err(AlignError::InvalidParams(format!(
                 "point_sigma[{}] is {}, but every entry must be finite and strictly positive",
                 i, sigma[i]
-            )
-            .into());
+            )));
         }
     }
 
@@ -1037,20 +1066,90 @@ mod tests {
         Ok(())
     }
 
+    fn align_error(err: Box<dyn std::error::Error>) -> AlignError {
+        err.downcast_ref::<AlignError>()
+            .expect("error should downcast to AlignError")
+            .clone()
+    }
+
     #[test]
-    fn failed_initial_solve_is_an_error() {
-        // With no points there are no residuals, so the solver has nothing to work with and there
-        // is no earlier result to fall back to. This is the one case that must still be an `Err`.
+    fn empty_points_are_too_few() {
         let curve = rect_curve();
-        let result = points_to_surface2(
+        let err = points_to_surface2(
             &[],
             &curve,
             AlignParams2::from_origin(None),
             &AlignOptions2::default(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            align_error(err),
+            AlignError::TooFewPoints {
+                given: 0,
+                needed: N_PARAMS
+            }
         );
+    }
 
-        let err = result.unwrap_err().to_string();
-        assert!(err.contains("Failed to align"), "unexpected message: {err}");
+    #[test]
+    fn fully_locked_dof_is_invalid() {
+        let curve = rect_curve();
+        let points = rect_points();
+        let err = points_to_surface2(
+            &points,
+            &curve,
+            AlignParams2::from_origin(Some(Dof3::new(false, false, false))),
+            &AlignOptions2::default(),
+        )
+        .unwrap_err();
+        assert!(matches!(align_error(err), AlignError::InvalidParams(_)));
+    }
+
+    /// A target that never lands on itself, standing in for one with no reachable surface.
+    struct OffTarget;
+
+    impl SurfaceTarget2 for OffTarget {
+        fn find_align_match(&self, p: &Point2) -> AlignSurfMatch2 {
+            AlignSurfMatch2::new(*p, crate::Vector2::x_axis(), false, 1.0)
+        }
+    }
+
+    /// A target whose matches are not finite, which breaks the solver numerically.
+    struct NanTarget;
+
+    impl SurfaceTarget2 for NanTarget {
+        fn find_align_match(&self, p: &Point2) -> AlignSurfMatch2 {
+            AlignSurfMatch2::new(p.map(|_| f64::NAN), crate::Vector2::x_axis(), true, 1.0)
+        }
+    }
+
+    #[test]
+    fn unreachable_target_has_no_correspondences() {
+        let points = rect_points();
+        let opts = AlignOptions2 {
+            ignore_off_target: true,
+            ..Default::default()
+        };
+        let err = points_to_surface2(&points, &OffTarget, AlignParams2::from_origin(None), &opts)
+            .unwrap_err();
+        assert_eq!(align_error(err), AlignError::NoCorrespondences);
+    }
+
+    #[test]
+    fn failed_initial_solve_is_an_error() {
+        // A broken initial solve has no earlier result to fall back to, so it must be an `Err`.
+        let points = rect_points();
+        let err = points_to_surface2(
+            &points,
+            &NanTarget,
+            AlignParams2::from_origin(None),
+            &AlignOptions2::default(),
+        )
+        .unwrap_err();
+        assert!(matches!(
+            align_error(err),
+            AlignError::InitialSolveFailed(_)
+        ));
     }
 
     #[test]

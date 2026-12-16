@@ -96,6 +96,7 @@ pub use self::options::*;
 pub use self::params::*;
 pub use self::points_to_surface::points_to_surface2;
 pub use self::target::*;
+pub use crate::common::AlignError;
 
 /// A struct that handles constraints on degrees of freedom in R^2 space. Each dimension is
 /// represented by a bool which specifies if the degree of freedom is _active_.

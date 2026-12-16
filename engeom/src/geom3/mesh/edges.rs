@@ -2,7 +2,7 @@
 
 use super::Mesh3;
 use crate::{Point3, Result};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 type EdgesFacesLoops = (Vec<[u32; 2]>, Vec<[u32; 3]>, Vec<Vec<u32>>);
 
@@ -66,6 +66,36 @@ impl<'a> MeshEdges<'a> {
             face_edges,
             boundary_loops,
         })
+    }
+}
+
+impl Mesh3 {
+    /// Returns `true` if the mesh is closed and consistently wound: every edge is shared by
+    /// exactly two faces, which traverse it in opposite directions.
+    ///
+    /// Equivalently, for every directed edge `(a, b)` in the faces there is exactly one `(b, a)`,
+    /// and no directed edge appears twice. A mesh with a hole, a non-manifold edge, or a face
+    /// wound against its neighbors returns `false`, as does an empty mesh.
+    ///
+    /// A closed mesh bounds a volume, which makes it a candidate for `is_solid`. This is a
+    /// topological test only: it does not detect self-intersections or faces that are wound
+    /// consistently but inward.
+    pub fn is_closed(&self) -> bool {
+        let faces = self.faces();
+        if faces.is_empty() {
+            return false;
+        }
+
+        let mut directed = HashSet::with_capacity(faces.len() * 3);
+        for f in faces {
+            for (a, b) in [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])] {
+                if !directed.insert((a, b)) {
+                    return false;
+                }
+            }
+        }
+
+        directed.iter().all(|(a, b)| directed.contains(&(*b, *a)))
     }
 }
 
@@ -188,6 +218,7 @@ fn identify_edges(faces: &[[u32; 3]]) -> Result<EdgesFacesLoops> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::{stanford_bun_2, stanford_bun_4};
 
     #[test]
     fn boundary_loops_start_at_lowest_vertex_in_order() {
@@ -211,5 +242,65 @@ mod tests {
             let (_, _, again) = identify_edges(&faces).unwrap();
             assert_eq!(again, first);
         }
+    }
+
+    fn without_face(mesh: &Mesh3, i: usize) -> Mesh3 {
+        let mut faces = mesh.faces().to_vec();
+        faces.remove(i);
+        Mesh3::new(mesh.points().to_vec(), faces, false)
+    }
+
+    #[test]
+    fn primitives_are_closed() {
+        assert!(Mesh3::create_box(1.0, 2.0, 3.0, false).is_closed());
+        assert!(Mesh3::create_sphere(1.0, 0.01).unwrap().is_closed());
+    }
+
+    /// The number of undirected edges used by exactly one face.
+    fn boundary_edge_count(mesh: &Mesh3) -> usize {
+        let keys: Vec<[u32; 2]> = naive_edges(mesh.faces()).iter().map(edge_key).collect();
+        unique_edges(&keys).iter().filter(|(_, c)| *c == 1).count()
+    }
+
+    #[test]
+    fn a_watertight_scan_is_closed() {
+        // The engine blade fixture was repaired to be watertight.
+        let blade = crate::tests::engine_blade();
+        assert_eq!(boundary_edge_count(&blade), 0);
+        assert!(blade.is_closed());
+        assert!(!without_face(&blade, 1000).is_closed());
+    }
+
+    #[test]
+    fn the_embedded_bunnies_have_holes() {
+        // The Stanford bunny reconstructions are open at the base, so they are not closed.
+        for mesh in [stanford_bun_2(), stanford_bun_4()] {
+            assert!(boundary_edge_count(&mesh) > 0);
+            assert!(!mesh.is_closed());
+        }
+    }
+
+    #[test]
+    fn removing_a_face_opens_the_mesh() {
+        let mesh = Mesh3::create_sphere(1.0, 0.01).unwrap();
+        assert!(!without_face(&mesh, 0).is_closed());
+        assert!(!without_face(&mesh, mesh.faces().len() / 2).is_closed());
+    }
+
+    #[test]
+    fn a_flipped_face_is_not_consistently_wound() {
+        let mesh = Mesh3::create_box(1.0, 1.0, 1.0, false);
+        let mut faces = mesh.faces().to_vec();
+        faces[3].swap(0, 1);
+        assert!(!Mesh3::new(mesh.points().to_vec(), faces, false).is_closed());
+    }
+
+    #[test]
+    fn a_duplicated_face_is_not_closed() {
+        let mesh = Mesh3::create_box(1.0, 1.0, 1.0, false);
+        let mut faces = mesh.faces().to_vec();
+        faces.push(faces[0]);
+        faces.push([faces[0][1], faces[0][0], faces[0][2]]);
+        assert!(!Mesh3::new(mesh.points().to_vec(), faces, false).is_closed());
     }
 }
