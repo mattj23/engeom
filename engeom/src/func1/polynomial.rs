@@ -118,8 +118,8 @@ impl<const K: usize> Polynomial<K> {
 impl<const K: usize> Func1 for Polynomial<K> {
     fn f(&self, x: f64) -> f64 {
         let mut y = 0.0;
-        for i in 0..K {
-            y += self.c[i] * x.powi(i as i32);
+        for (i, c) in self.c.iter().enumerate() {
+            y += c * x.powi(i as i32);
         }
         y
     }

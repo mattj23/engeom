@@ -493,8 +493,8 @@ impl<'a, const D: usize> Rdp<'a, D> {
         let mut max_dist = 0.0;
         let mut max_i = 0;
 
-        for i in i0 + 1..i1 {
-            let dist = (sp.projection(&self.points[i]) - self.points[i]).norm();
+        for (i, p) in self.points.iter().enumerate().take(i1).skip(i0 + 1) {
+            let dist = (sp.projection(p) - p).norm();
             if dist > max_dist {
                 max_dist = dist;
                 max_i = i;

@@ -181,11 +181,11 @@ pub fn write_points_with<W: Write, const N: usize>(
         return Ok(());
     }
 
-    for i in 0..N {
-        write_f64(writer, plan.anchor.mins[i])?;
+    for &v in &plan.anchor.mins {
+        write_f64(writer, v)?;
     }
-    for i in 0..N {
-        write_f64(writer, plan.anchor.maxs[i])?;
+    for &v in &plan.anchor.maxs {
+        write_f64(writer, v)?;
     }
     for &w in plan.anchor_widths.iter() {
         write_u8(writer, w)?;
@@ -987,11 +987,11 @@ mod tests {
         let mut buf = Vec::new();
         write_u8(&mut buf, N as u8).unwrap();
         write_u32(&mut buf, 1).unwrap();
-        for i in 0..N {
-            write_f64(&mut buf, anchor.mins[i]).unwrap();
+        for &v in &anchor.mins {
+            write_f64(&mut buf, v).unwrap();
         }
-        for i in 0..N {
-            write_f64(&mut buf, anchor.maxs[i]).unwrap();
+        for &v in &anchor.maxs {
+            write_f64(&mut buf, v).unwrap();
         }
         for &w in anchor_widths.iter() {
             write_u8(&mut buf, w).unwrap();

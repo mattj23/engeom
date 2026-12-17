@@ -656,8 +656,10 @@ mod tests {
             );
 
             for i in 0..3 {
-                let len: f64 = (0..3)
-                    .map(|k| frame.m[k][i] * frame.m[k][i])
+                let len: f64 = frame
+                    .m
+                    .iter()
+                    .map(|row| row[i] * row[i])
                     .sum::<f64>()
                     .sqrt();
                 assert!((len - 1.0).abs() < 1e-9, "column {i} has length {len}");
@@ -782,10 +784,10 @@ mod tests {
     fn an_axis_aligned_frame_is_exact() {
         let identity = Rotation::<3>::from_code(pack_quaternion([0.0, 0.0, 0.0, 1.0]));
 
-        for i in 0..3 {
-            for j in 0..3 {
+        for (i, row) in identity.m.iter().enumerate() {
+            for (j, &v) in row.iter().enumerate() {
                 let want = if i == j { 1.0 } else { 0.0 };
-                assert_eq!(identity.m[i][j], want, "entry ({i}, {j})");
+                assert_eq!(v, want, "entry ({i}, {j})");
             }
         }
 
@@ -797,9 +799,8 @@ mod tests {
             let mut e = [0.0; 3];
             e[axis] = 1.0;
             let turned = about(e, FRAC_PI_2);
-            for i in 0..3 {
-                for j in 0..3 {
-                    let v = turned.m[i][j];
+            for (i, row) in turned.m.iter().enumerate() {
+                for (j, &v) in row.iter().enumerate() {
                     let nearest = v.round();
                     assert!(
                         (v - nearest).abs() < 1e-15 && nearest.abs() <= 1.0,

@@ -1143,8 +1143,7 @@ impl FaceFilterHandle {
             .face_select(Selection::Indices(i))
             .facing(&normal, angle, op)
             .collect_indices();
-        slf.into_pyobject(py)
-            .map_err(|e| PyValueError::new_err(e.to_string()))
+        Ok(slf.into_pyobject(py)?)
     }
 
     fn keep_patches<'py>(
@@ -1162,8 +1161,7 @@ impl FaceFilterHandle {
             .keep_patches(filter.get_inner(), op)
             .map_err(|e| PyValueError::new_err(e.to_string()))?
             .collect_indices();
-        slf.into_pyobject(py)
-            .map_err(|e| PyValueError::new_err(e.to_string()))
+        Ok(slf.into_pyobject(py)?)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1193,8 +1191,7 @@ impl FaceFilterHandle {
                 op,
             )
             .collect_indices();
-        slf.into_pyobject(py)
-            .map_err(|e| PyValueError::new_err(e.to_string()))
+        Ok(slf.into_pyobject(py)?)
     }
 
     fn above_plane<'py>(
@@ -1212,8 +1209,7 @@ impl FaceFilterHandle {
             .face_select(Selection::Indices(i))
             .above_plane(plane.get_inner(), all_vertices, op)
             .collect_indices();
-        slf.into_pyobject(py)
-            .map_err(|e| PyValueError::new_err(e.to_string()))
+        Ok(slf.into_pyobject(py)?)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1236,8 +1232,7 @@ impl FaceFilterHandle {
             .face_select(Selection::Indices(i))
             .vertices_near_point(&point, max_dist, all_vertices, op)
             .collect_indices();
-        slf.into_pyobject(py)
-            .map_err(|e| PyValueError::new_err(e.to_string()))
+        Ok(slf.into_pyobject(py)?)
     }
 
     #[pyo3(signature = (mode, exclude = None))]
@@ -1256,8 +1251,7 @@ impl FaceFilterHandle {
             .expand(exclude.map(|m| m.get_inner()), op)
             .map_err(|e| PyValueError::new_err(e.to_string()))?
             .collect_indices();
-        slf.into_pyobject(py)
-            .map_err(|e| PyValueError::new_err(e.to_string()))
+        Ok(slf.into_pyobject(py)?)
     }
 
     #[pyo3(signature = (n, mode, exclude = None))]
@@ -1277,8 +1271,7 @@ impl FaceFilterHandle {
             .expand_n(n, exclude.map(|m| m.get_inner()), op)
             .map_err(|e| PyValueError::new_err(e.to_string()))?
             .collect_indices();
-        slf.into_pyobject(py)
-            .map_err(|e| PyValueError::new_err(e.to_string()))
+        Ok(slf.into_pyobject(py)?)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1298,8 +1291,7 @@ impl FaceFilterHandle {
             .face_select(Selection::Indices(i))
             .faces_overlap(&other.inner, angle_tol, distance_tol, op)
             .collect_indices();
-        slf.into_pyobject(py)
-            .map_err(|e| PyValueError::new_err(e.to_string()))
+        Ok(slf.into_pyobject(py)?)
     }
 
     fn by_mask<'py>(
@@ -1317,8 +1309,7 @@ impl FaceFilterHandle {
             .by_mask(mask.get_inner(), op)
             .map_err(|e| PyValueError::new_err(e.to_string()))?
             .collect_indices();
-        slf.into_pyobject(py)
-            .map_err(|e| PyValueError::new_err(e.to_string()))
+        Ok(slf.into_pyobject(py)?)
     }
 
     fn collect_indices(&self) -> Vec<usize> {
