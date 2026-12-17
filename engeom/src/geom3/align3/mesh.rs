@@ -516,9 +516,5 @@ pub fn sac_check(
     let points2 = points.to_2d();
 
     let centroid = mean_point(&convex_hull(&points2));
-    if dist(&centroid, &check2) > params.sample_spacing * params.centroid_ratio {
-        return false;
-    }
-
-    true
+    dist(&centroid, &check2) <= params.sample_spacing * params.centroid_ratio
 }

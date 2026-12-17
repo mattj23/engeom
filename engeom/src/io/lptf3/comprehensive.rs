@@ -77,14 +77,14 @@ pub fn load_lptf3_comprehensive(
                 .closest_index(frame.points[0].x)
                 .expect("Failed to find closest index");
 
-            for i in 0..edge_mask.len() {
+            for (i, p) in frame.points.iter().enumerate() {
                 if edge_mask.get(i) {
                     continue;
                 }
 
-                let d0 = (frame.points[i].x - xs.values()[ci]).abs();
+                let d0 = (p.x - xs.values()[ci]).abs();
                 let d1 = if ci < xs.values().len() - 1 {
-                    (frame.points[i].x - xs.values()[ci + 1]).abs()
+                    (p.x - xs.values()[ci + 1]).abs()
                 } else {
                     f64::INFINITY
                 };

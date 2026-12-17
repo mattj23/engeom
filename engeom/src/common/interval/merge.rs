@@ -89,11 +89,11 @@ impl<T: IntervalOps> MergeDomain<T> {
     /// interval. These will inherently be arranged in ascending order.
     fn find_overlaps_no_wrap(&self, item: &T, start_i: usize) -> Vec<usize> {
         let mut overlaps = vec![];
-        for i in start_i..self.items.len() {
-            if self.items[i].min() > item.max() {
+        for (i, &existing) in self.items.iter().enumerate().skip(start_i) {
+            if existing.min() > item.max() {
                 break;
             }
-            if item.overlaps(self.items[i]) {
+            if item.overlaps(existing) {
                 overlaps.push(i);
             }
         }

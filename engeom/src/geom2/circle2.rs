@@ -857,15 +857,12 @@ impl Circle2 {
 ///
 /// # Arguments
 ///
-/// * `line`:
-/// * `circle`:
+/// * `line`: the line to intersect, whose direction does not need to be normalized
+/// * `circle`: the circle to intersect the line with
 ///
-/// returns: Vec<f64, Global>
-///
-/// # Examples
-///
-/// ```
-/// /// ```
+/// returns: Vec<f64>, the line parameters at the intersection points in increasing order. It is
+/// empty if the line misses the circle, holds one value if the line is tangent to it, and two if
+/// the line passes through it.
 pub fn intersection_line_circle(line: &impl LineOps2, circle: &Circle2) -> Vec<f64> {
     // Get the parameter of the circle center onto the line
     let tc = line.projected_parameter(&circle.center);
