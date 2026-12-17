@@ -13,6 +13,14 @@ use crate::{Iso3, Mesh3, Point3, PointCloud3, UnitVec3, Vector3};
 use parry3d_f64::query::{Ray, RayCast};
 use std::f64::consts::PI;
 
+/// How far past edge-on (as the cosine of the angle between a normal and the direction to the
+/// emitter or detector) a normal may be and still count as facing it, to absorb rounding.
+pub const EDGE_ON_TOLERANCE: f64 = 1.0e-12;
+
+/// The positions of a laser profile sensor's emitter and detector, in the sensor's frame: the
+/// laser line runs along X, +Z points up towards the emitter, which sits at `(0, 0, emitter_z)`,
+/// and the detector's optical center sits at `(0, detector_y, detector_z)`. These are the same
+/// conventions as `LaserProfile`.
 #[derive(Debug, Clone)]
 pub struct LaserProfileGeom {
     pub emitter_z: f64,
@@ -27,6 +35,87 @@ impl LaserProfileGeom {
             detector_y,
             detector_z,
         }
+    }
+
+    /// The position of the laser emitter in the sensor's frame.
+    pub fn emitter(&self) -> Point3 {
+        Point3::new(0.0, 0.0, self.emitter_z)
+    }
+
+    /// The position of the detector's optical center in the sensor's frame.
+    pub fn detector(&self) -> Point3 {
+        Point3::new(0.0, self.detector_y, self.detector_z)
+    }
+
+    /// Whether a surface with this normal at this point could have been measured: the sensor only
+    /// measures a surface that the laser lights and the detector sees, so the surface must face
+    /// both the emitter and the detector. A surface seen edge-on counts as facing, to within
+    /// rounding (`EDGE_ON_TOLERANCE`), so every normal from `constrain_normal` passes.
+    ///
+    /// # Arguments
+    ///
+    /// * `point`: the measured point, in the sensor's frame at the moment it was measured
+    /// * `normal`: the surface normal at the point
+    pub fn faces_sensor(&self, point: &Point3, normal: &UnitVec3) -> bool {
+        let (to_emitter, to_detector) = self.directions_from(point);
+        normal.dot(&to_emitter) >= -EDGE_ON_TOLERANCE
+            && normal.dot(&to_detector) >= -EDGE_ON_TOLERANCE
+    }
+
+    /// The unit directions from a point to the emitter and to the detector
+    fn directions_from(&self, point: &Point3) -> (Vector3, Vector3) {
+        (
+            (self.emitter() - point).normalize(),
+            (self.detector() - point).normalize(),
+        )
+    }
+
+    /// The normal closest to `normal` (smallest angle between them) that faces both the emitter
+    /// and the detector from `point`, as `faces_sensor` defines it. A normal which already faces
+    /// both is returned unchanged; any other is moved onto the boundary of the directions the
+    /// sensor could have measured, which means a surface seen edge-on by the emitter or the
+    /// detector, or by both.
+    ///
+    /// Use it on a normal that was estimated from the measured points, where noise or smoothing
+    /// can tip a surface seen at a grazing angle slightly past edge-on: the measurement itself
+    /// rules out anything further.
+    ///
+    /// # Arguments
+    ///
+    /// * `point`: the measured point, in the sensor's frame at the moment it was measured
+    /// * `normal`: the estimated surface normal at the point
+    pub fn constrain_normal(&self, point: &Point3, normal: &UnitVec3) -> UnitVec3 {
+        if self.faces_sensor(point, normal) {
+            return *normal;
+        }
+        let (to_emitter, to_detector) = self.directions_from(point);
+        let n = normal.into_inner();
+
+        // The directions facing both form a wedge of the unit sphere between two great circles,
+        // and the closest of them to a direction outside it lies either on one of the two
+        // boundary circles (the direction projected onto that circle's plane), or on the line
+        // where the two meet.
+        let mut candidates = Vec::with_capacity(4);
+        for (plane, other) in [(to_emitter, to_detector), (to_detector, to_emitter)] {
+            let projected = n - plane * n.dot(&plane);
+            if let Some(c) = projected.try_normalize(1.0e-12) {
+                // Rounding leaves the projection a hair to either side of its plane, so the other
+                // constraint is checked with a matching tolerance
+                if c.dot(&other) >= -EDGE_ON_TOLERANCE {
+                    candidates.push(c);
+                }
+            }
+        }
+        if let Some(edge) = to_emitter.cross(&to_detector).try_normalize(1.0e-12) {
+            candidates.push(edge);
+            candidates.push(-edge);
+        }
+
+        let best = candidates
+            .into_iter()
+            .max_by(|a, b| a.dot(&n).total_cmp(&b.dot(&n)))
+            .expect("the emitter and the detector are not in line with the point");
+        UnitVec3::new_normalize(best)
     }
 }
 
@@ -374,6 +463,99 @@ impl SimulatedPointSensor for PanningLaserProfile {
 mod tests {
     use super::*;
     use approx::assert_relative_eq;
+
+    fn geom() -> LaserProfileGeom {
+        LaserProfileGeom::new(200.0, 80.0, 230.0)
+    }
+
+    /// Directions spread evenly over the unit sphere (a Fibonacci lattice)
+    fn sphere(count: usize) -> Vec<UnitVec3> {
+        let golden = PI * (3.0 - 5.0_f64.sqrt());
+        (0..count)
+            .map(|i| {
+                let z = 1.0 - 2.0 * (i as f64 + 0.5) / count as f64;
+                let r = (1.0 - z * z).sqrt();
+                let a = golden * i as f64;
+                UnitVec3::new_normalize(Vector3::new(r * a.cos(), r * a.sin(), z))
+            })
+            .collect()
+    }
+
+    /// The constrained normal faces the sensor (to rounding), and no direction which faces the
+    /// sensor is closer to the original
+    fn assert_closest_facing(g: &LaserProfileGeom, p: &Point3, n: &UnitVec3, lattice: &[UnitVec3]) {
+        let c = g.constrain_normal(p, n);
+        assert!(g.faces_sensor(p, &c), "{c:?} does not face the sensor");
+        assert_relative_eq!(c.norm(), 1.0, epsilon = 1e-12);
+
+        let best_on_lattice = lattice
+            .iter()
+            .filter(|d| g.faces_sensor(p, d))
+            .map(|d| d.dot(n))
+            .fold(f64::MIN, f64::max);
+        assert!(
+            c.dot(n) >= best_on_lattice - 1e-12,
+            "{n:?} -> {c:?} ({}), but a facing direction is closer ({best_on_lattice})",
+            c.dot(n)
+        );
+    }
+
+    #[test]
+    fn a_normal_facing_the_sensor_is_unchanged() {
+        let g = geom();
+        let p = Point3::new(10.0, 0.0, -5.0);
+        let n = UnitVec3::new_normalize(Vector3::new(0.2, 0.1, 1.0));
+        assert!(g.faces_sensor(&p, &n));
+        assert_eq!(g.constrain_normal(&p, &n), n);
+    }
+
+    #[test]
+    fn a_normal_tipped_away_from_the_detector_is_brought_onto_its_edge_on_boundary() {
+        // A steep wall facing -y, tipped just past the detector's line of sight. It still faces
+        // the emitter, so only the detector's constraint moves it, and it ends up exactly
+        // perpendicular to the direction to the detector.
+        let g = geom();
+        let p = Point3::new(0.0, 0.0, 0.0);
+        let n = UnitVec3::new_normalize(Vector3::new(0.0, -0.95, 0.28));
+        assert!(!g.faces_sensor(&p, &n));
+
+        let c = g.constrain_normal(&p, &n);
+        let to_d = (g.detector() - p).normalize();
+        assert_relative_eq!(c.dot(&to_d), 0.0, epsilon = 1e-12);
+        assert_relative_eq!(c.x, 0.0, epsilon = 1e-12);
+        // It moves by exactly as far as it was past edge-on, here about 2.7 degrees
+        let past = (-n.dot(&to_d)).asin();
+        assert_relative_eq!(c.angle(&n), past, epsilon = 1e-9);
+        assert!(past < 3.0_f64.to_radians());
+    }
+
+    #[test]
+    fn a_normal_facing_away_from_both_ends_up_on_both_boundaries() {
+        // Straight down, away from everything: the closest direction facing both is edge-on to
+        // both, along the line where the two boundaries meet.
+        let g = geom();
+        let p = Point3::new(5.0, 0.0, 0.0);
+        let n = UnitVec3::new_normalize(Vector3::new(0.0, 0.0, -1.0));
+        let c = g.constrain_normal(&p, &n);
+        assert_relative_eq!(c.dot(&(g.emitter() - p).normalize()), 0.0, epsilon = 1e-12);
+        assert_relative_eq!(c.dot(&(g.detector() - p).normalize()), 0.0, epsilon = 1e-12);
+    }
+
+    #[test]
+    fn the_constrained_normal_is_the_closest_facing_direction() {
+        let g = geom();
+        let lattice = sphere(200_000);
+        let points = [
+            Point3::new(0.0, 0.0, 0.0),
+            Point3::new(40.0, 0.0, -20.0),
+            Point3::new(-60.0, 0.0, 15.0),
+        ];
+        for p in points.iter() {
+            for n in sphere(500).iter() {
+                assert_closest_facing(&g, p, n, &lattice);
+            }
+        }
+    }
 
     #[test]
     fn time_of_flight_limits() {

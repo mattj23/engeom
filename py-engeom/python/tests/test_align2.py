@@ -224,6 +224,27 @@ class TestMultiCurveAdjustment:
                     relative.as_numpy(), numpy.eye(3), atol=1e-4
                 )
 
+    def test_a_body_with_no_residuals_reports_none(self):
+        # Residuals belong to the moving side of each correspondence, so a body which only
+        # serves as a reference has none. Its statistics are None and it still prints.
+        groups = [CurveGroup2([rect_curve()]) for _ in range(3)]
+        initial = [Iso2.identity(), Iso2(0.15, -0.1, 0.01), Iso2(-0.1, 0.12, -0.012)]
+        outcome = multi_curve_adjustment(
+            groups, 20.0, initial=initial, sample_spacing=0.5
+        )
+
+        empty = [a for a in outcome.alignments if len(a.residuals) == 0]
+        assert empty, "expected a body with no residuals of its own"
+        for a in outcome.alignments:
+            if len(a.residuals) == 0:
+                assert a.residual_mean is None
+                assert a.residual_mean_std_dev is None
+                assert repr(a) == "Align2(no residuals)"
+            else:
+                mean, std = a.residual_mean_std_dev
+                assert mean == pytest.approx(a.residual_mean)
+                assert "residual_mean=" in repr(a)
+
     def test_fewer_than_two_bodies_is_rejected(self):
         with pytest.raises(ValueError):
             multi_curve_adjustment([CurveGroup2([rect_curve()])], 20.0)
