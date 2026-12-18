@@ -5,12 +5,12 @@ use crate::common::points::dist;
 use crate::geom2::{Arc2, Circle2, Iso2, Point2, Vector2, directed_angle, signed_angle};
 
 use crate::common::AngleDir;
+use crate::common::hash::HashSet;
 use crate::common::kd_tree::KdTreeSearch;
 use crate::{KdTree2, Result};
 use parry2d_f64::shape::ConvexPolygon;
 use parry2d_f64::transformation::convex_hull_idx;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 use std::f64::consts::{FRAC_PI_2, PI};
 
 /// Computes the convex hull of a set of 2d points, returning a vector of `usize` elements that
@@ -192,7 +192,7 @@ pub fn ball_pivot_with_centers_2d(
 
     // We also track a set of completed indices, which we will use if the stop condition is based
     // on the ball returning to a previously visited point.
-    let mut completed = HashSet::new();
+    let mut completed = HashSet::default();
     completed.insert(working_index);
 
     // The distance we must search for points is double the radius of the ball. The ball center's

@@ -1,6 +1,6 @@
 use crate::common::dist;
+use crate::common::hash::HashMap;
 use crate::{Curve2, Point2, Result};
-use std::collections::HashMap;
 
 impl Curve2 {
     /// This utility function takes a slice of `Curve2` instances and recursively determines merges

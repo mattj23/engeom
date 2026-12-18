@@ -10,7 +10,7 @@ pub use sparse_grid::{
     BLOCK_EDGE, BLOCK_VOXELS, Block3, BlockKey3, SdfVoxel, SparseGrid3, VoxelKey3, VoxelValue,
 };
 
-use std::collections::HashSet;
+use crate::common::hash::HashSet;
 
 /// This function takes a set of coordinates in a 3D grid and returns a list of clusters of
 /// connected voxel coordinates.

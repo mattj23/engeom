@@ -41,8 +41,8 @@ use super::{
     check_reserved, check_same_variant, clone_indexed, clone_masked, extend_option,
 };
 use crate::common::IndexMask;
+use crate::common::hash::HashMap;
 use crate::{Iso3, Point2, Result, UnitVec3};
-use std::collections::HashMap;
 
 /// The set of per-point attributes attached to a container, holding both the first-class typed
 /// attributes and an open, name-keyed map of everything else.
@@ -286,7 +286,7 @@ impl PointAttrSet3 {
     ///
     /// returns: `Result<PointAttrSet3>`
     pub fn subset(&self, mask: &IndexMask) -> Result<Self> {
-        let mut open = HashMap::with_capacity(self.open.len());
+        let mut open = HashMap::with_capacity_and_hasher(self.open.len(), Default::default());
         for (name, attr) in self.open.iter() {
             open.insert(name.clone(), attr.clone_indices_of(mask)?);
         }
@@ -310,7 +310,7 @@ impl PointAttrSet3 {
     ///
     /// returns: `Result<PointAttrSet3>`
     pub fn subset_indices(&self, indices: &[usize]) -> Result<Self> {
-        let mut open = HashMap::with_capacity(self.open.len());
+        let mut open = HashMap::with_capacity_and_hasher(self.open.len(), Default::default());
         for (name, attr) in self.open.iter() {
             open.insert(name.clone(), attr.clone_indices(indices)?);
         }

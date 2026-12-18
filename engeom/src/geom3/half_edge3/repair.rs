@@ -31,13 +31,11 @@
 //! be oriented consistently and would only push the problem into pass 4.
 
 use crate::common::IndexMask;
+use crate::common::hash::{HashMap, HashSet};
 use crate::geom3::half_edge3::HalfEdgeMesh3;
 use crate::geom3::mesh::algorithms::normals::compute_face_normal;
 use crate::geom3::mesh::edges::edge_key;
 use crate::{Mesh3, Point3, Result};
-use faer::prelude::default;
-use parry3d_f64::utils::hashmap::HashMap;
-use parry3d_f64::utils::hashset::HashSet;
 
 /// Which repairs to attempt when making a mesh manifold.
 ///
@@ -334,7 +332,7 @@ pub fn repair_buffers(
 
     if opts.drop_duplicate_faces {
         let before = faces.len();
-        let mut seen = HashSet::with_hasher(default());
+        let mut seen = HashSet::default();
         faces.retain(|face| {
             // Sorting the triple collapses both windings of the same triangle onto one key, which
             // is what catches the mirrored-duplicate case rather than only the identical one.
@@ -409,7 +407,7 @@ fn triangle_quality(points: &[Point3], face: &[u32; 3]) -> f64 {
 
 /// Build the map from each undirected edge to the faces which use it.
 fn edge_to_faces(faces: &[[u32; 3]]) -> HashMap<[u32; 2], Vec<u32>> {
-    let mut map: HashMap<[u32; 2], Vec<u32>> = HashMap::with_hasher(default());
+    let mut map: HashMap<[u32; 2], Vec<u32>> = HashMap::default();
 
     for (i, face) in faces.iter().enumerate() {
         for k in 0..3 {
@@ -506,7 +504,7 @@ fn resolve_directed_collisions(
     faces: &mut Vec<[u32; 3]>,
     report: &mut RepairReport,
 ) {
-    let mut directed: HashMap<[u32; 2], Vec<u32>> = HashMap::with_hasher(default());
+    let mut directed: HashMap<[u32; 2], Vec<u32>> = HashMap::default();
     for (i, face) in faces.iter().enumerate() {
         for k in 0..3 {
             directed
@@ -629,7 +627,7 @@ fn group_into_fans(faces: &[[u32; 3]], incident: &[u32], vertex: u32) -> Vec<Vec
         })
         .collect();
 
-    let mut spoke_owner: HashMap<u32, Vec<usize>> = HashMap::with_hasher(default());
+    let mut spoke_owner: HashMap<u32, Vec<usize>> = HashMap::default();
     for (local, pair) in spokes.iter().enumerate() {
         for &end in pair.iter() {
             if end != u32::MAX {
@@ -1225,7 +1223,7 @@ mod tests {
     }
 
     fn assert_no_directed_collisions(faces: &[[u32; 3]]) {
-        let mut directed: HashMap<[u32; 2], usize> = HashMap::with_hasher(default());
+        let mut directed: HashMap<[u32; 2], usize> = HashMap::default();
         for face in faces.iter() {
             for k in 0..3 {
                 *directed.entry([face[k], face[(k + 1) % 3]]).or_default() += 1;

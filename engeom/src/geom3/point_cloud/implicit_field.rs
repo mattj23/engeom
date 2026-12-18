@@ -319,6 +319,7 @@ pub fn compute_sdf_grid(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::hash::HashMap;
     use crate::raster3::extract_isosurface;
     use crate::{KdTree3, Mesh3, PointCloud3, Vector3};
 
@@ -752,7 +753,7 @@ mod tests {
         assert!(stats.cells_visited > 0);
 
         // Closed and manifold along every edge.
-        let mut directed = std::collections::HashMap::new();
+        let mut directed = HashMap::default();
         for face in mesh.faces() {
             for k in 0..3 {
                 *directed

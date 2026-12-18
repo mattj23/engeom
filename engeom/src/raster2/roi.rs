@@ -214,14 +214,14 @@ impl<'a> Iterator for RoiIterator<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::hash::HashMap;
     use crate::image::{ImageBuffer, Luma};
     use crate::raster2::RasterMask;
     use crate::raster2::roi_mask::RoiMask;
     use imageproc::definitions::Image;
-    use std::collections::HashMap;
 
     fn make_test_setup() -> (HashMap<Point2I, usize>, Image<Luma<usize>>, RasterRoi) {
-        let mut map = HashMap::new();
+        let mut map = HashMap::default();
         let mut image = ImageBuffer::new(60, 20);
         let mut c = 1;
         let mut roi = RasterRoi::empty();
@@ -270,7 +270,7 @@ mod tests {
         let roi_mask = RoiMask::new_resized(mask, roi, roi.expanded(2));
 
         // We'll create a manual mapping of where the values should be in the expanded mask
-        let mut expected_map = HashMap::new();
+        let mut expected_map = HashMap::default();
         for (kp, v) in map.iter() {
             // The coordinates in the expanded mask are shifted by the inverse of the offset vector
             // so for instance, (2, 2) in the original roi would be (4, 4) in the expanded mask

@@ -53,10 +53,9 @@
 
 use super::mc_tables::{CORNER_OFFSETS, EDGE_CORNERS, EDGE_LOWER, MAX_LOOPS, case_table};
 use super::sparse_grid::{BLOCK_EDGE, BLOCK_VOXELS, Block3, BlockKey3, SdfVoxel, SparseGrid3};
+use crate::common::hash::HashMap;
 use crate::geom3::mesh::MeshData3;
 use crate::{Point3, Result};
-use faer::prelude::default;
-use parry3d_f64::utils::hashmap::HashMap;
 use rayon::prelude::*;
 
 /// Statistics about the cells considered and the mesh produced during extraction.
@@ -96,7 +95,7 @@ pub struct IsoSurfaceStats3 {
 pub fn extract_isosurface(grid: &SparseGrid3<SdfVoxel>) -> Result<(MeshData3, IsoSurfaceStats3)> {
     let keys = grid.block_keys();
 
-    let mut block_index: HashMap<BlockKey3, usize> = HashMap::with_hasher(default());
+    let mut block_index: HashMap<BlockKey3, usize> = HashMap::default();
     for (i, key) in keys.iter().enumerate() {
         block_index.insert(*key, i);
     }
@@ -567,7 +566,7 @@ fn compact_unused_points(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
+    use crate::common::hash::HashMap;
 
     /// A deterministic generator, so that a failing seed can be rerun.
     struct Rng(u64);
@@ -616,7 +615,7 @@ mod tests {
 
     /// How many times each directed edge is used by the faces.
     fn directed_edge_counts(faces: &[[u32; 3]]) -> HashMap<(u32, u32), usize> {
-        let mut counts = HashMap::new();
+        let mut counts = HashMap::default();
         for face in faces {
             for k in 0..3 {
                 *counts.entry((face[k], face[(k + 1) % 3])).or_insert(0) += 1;
@@ -627,7 +626,7 @@ mod tests {
 
     /// How many faces touch each undirected edge.
     fn undirected_edge_counts(faces: &[[u32; 3]]) -> HashMap<(u32, u32), usize> {
-        let mut counts = HashMap::new();
+        let mut counts = HashMap::default();
         for face in faces {
             for k in 0..3 {
                 let (a, b) = (face[k], face[(k + 1) % 3]);
@@ -816,7 +815,7 @@ mod tests {
 
             // Draw every value up front so the field is a plain lookup, since `build_grid` visits
             // the samples in a fixed order.
-            let mut values = HashMap::new();
+            let mut values = HashMap::default();
             for x in LO..=HI {
                 for y in LO..=HI {
                     for z in LO..=HI {

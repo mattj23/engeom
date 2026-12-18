@@ -61,6 +61,12 @@ colorgrad = "0.7.2"
 
 ply-rs-bw = { version = "4.0.1", optional = true }
 
+# Every hash container in the crate goes through `common::hash`, which names
+# `foldhash::fast::FixedState` rather than hashbrown's randomly seeded default. See that module for
+# why. The versions match the ones parry already pulls, so no second copy of either enters the tree.
+hashbrown = "0.16"
+foldhash = "0.2"
+
 [dev-dependencies]
 test-case = "3.3.1"
 approx = "0.5.1"

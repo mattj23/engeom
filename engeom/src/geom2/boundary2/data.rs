@@ -1,7 +1,7 @@
+use crate::common::hash::HashMap;
 use crate::geom2::{BCursor, Boundary2, BoundaryEditor, BoundaryElement2, Segment2};
 use crate::{Arc2, Iso2, Point2, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 // ===============================================================================================
 // Boundary data container enum. This holds the information for each node in the boundary data.
 // ===============================================================================================
@@ -62,7 +62,7 @@ impl BoundaryData2 {
     pub fn new_open(start: Point2) -> Self {
         Self {
             start: Some(start),
-            nodes: HashMap::new(),
+            nodes: HashMap::default(),
             next_unique_id: 0,
             head_id: u32::MAX,
         }
@@ -71,7 +71,7 @@ impl BoundaryData2 {
     pub fn new_closed() -> Self {
         Self {
             start: None,
-            nodes: HashMap::new(),
+            nodes: HashMap::default(),
             next_unique_id: 0,
             head_id: u32::MAX,
         }

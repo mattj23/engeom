@@ -3,17 +3,20 @@
 
 use crate::Result;
 use crate::common::IndexMask;
+use crate::common::hash::{HashMap, HashSet};
 use crate::geom3::mesh::edges::edge_key;
 use crate::geom3::mesh::patches::{PatchFilter, PatchLabels};
 use crate::geom3::mesh::view::MeshView3;
-use faer::prelude::default;
-use parry3d_f64::utils::hashmap::HashMap;
-use parry3d_f64::utils::hashset::HashSet;
+use std::collections::BTreeSet;
 
 pub struct MeshNav<'a> {
     pub mesh: MeshView3<'a>,
     pub face_to_edges: Vec<[[u32; 2]; 3]>,
-    pub edge_to_faces: HashMap<[u32; 2], Vec<u32>>,
+
+    /// The faces which use each undirected edge key. Private because the map's hasher is an
+    /// implementation detail, and because iterating it directly is how callers end up depending
+    /// on hash order; read it through `edge_to_faces`.
+    edge_to_faces: HashMap<[u32; 2], Vec<u32>>,
 }
 
 impl<'a> MeshNav<'a> {
@@ -24,7 +27,7 @@ impl<'a> MeshNav<'a> {
     pub fn new(mesh: impl Into<MeshView3<'a>>) -> Self {
         let mesh = mesh.into();
         let mut face_to_edges = Vec::new();
-        let mut edge_to_faces: HashMap<[u32; 2], Vec<u32>> = HashMap::with_hasher(default());
+        let mut edge_to_faces: HashMap<[u32; 2], Vec<u32>> = HashMap::default();
 
         for (i, face) in mesh.faces().iter().enumerate() {
             let e0 = edge_key(&[face[0], face[1]]);
@@ -42,6 +45,16 @@ impl<'a> MeshNav<'a> {
             face_to_edges,
             edge_to_faces,
         }
+    }
+
+    /// The map from an undirected edge key, as produced by `edge_key`, to the indices of the
+    /// faces which use that edge. A boundary edge has one face, an interior edge two, and a
+    /// non-manifold edge more than two.
+    ///
+    /// Iteration order is repeatable for a given face list but is not otherwise meaningful, so
+    /// sort anything derived from it where the order matters.
+    pub fn edge_to_faces(&self) -> &HashMap<[u32; 2], Vec<u32>> {
+        &self.edge_to_faces
     }
 
     pub fn faces_with_vertex(&self, vertex: u32) -> Vec<u32> {
@@ -158,6 +171,10 @@ impl<'a> MeshNav<'a> {
     ///
     /// Boundary edges are edges which are only associated with a single face.
     ///
+    /// The returned list is sorted, so that the result is deterministic for a given face list and
+    /// mask. The edges are directed to match the winding of the single face which owns them, so
+    /// the sort is on that directed pair rather than on the undirected edge key.
+    ///
     /// # Arguments
     ///
     /// * `mask`: an optional mask that filters the faces to consider when finding boundary edges.
@@ -199,6 +216,10 @@ impl<'a> MeshNav<'a> {
             }
         }
 
+        // The iteration above is over a hash map, so the order the edges are found in is not
+        // meaningful. Sorting makes the result repeatable for a given face list, which anything
+        // built on the edges (the boundary loops, for one) then inherits.
+        edges.sort_unstable();
         edges
     }
 
@@ -212,23 +233,25 @@ impl<'a> MeshNav<'a> {
     /// * `mask`: an optional mask that filters the faces to consider when finding non-manifold
     ///   boundary vertices.
     ///
-    /// returns: Vec<u32, Global>
+    /// returns: Vec<u32, Global>, sorted by vertex index
     pub fn nonmanifold_boundary_vertices(&self, mask: Option<&IndexMask>) -> Vec<u32> {
-        let mut duplicates = HashSet::with_hasher(default());
+        let mut duplicates = HashSet::default();
         let edges = self.boundary_edges(mask);
-        let mut edge_map = HashMap::with_hasher(default());
+        let mut edge_map = HashMap::default();
         for edge in edges {
             if edge_map.insert(edge[0], edge[1]).is_some() {
                 duplicates.insert(edge[0]);
             }
         }
 
-        duplicates.into_iter().collect::<Vec<_>>()
+        let mut result = duplicates.into_iter().collect::<Vec<_>>();
+        result.sort_unstable();
+        result
     }
 
     pub fn boundary_vertices(&self, mask: Option<&IndexMask>) -> Vec<u32> {
         let edges = self.boundary_edges(mask);
-        let mut vertices = HashSet::with_hasher(default());
+        let mut vertices = HashSet::default();
         for edge in edges {
             vertices.insert(edge[0]);
             vertices.insert(edge[1]);
@@ -244,6 +267,9 @@ impl<'a> MeshNav<'a> {
     /// only consider faces that are included in the mask, similar to if the mesh had been pruned
     /// with the mask.
     ///
+    /// The result is deterministic for a given face list and mask: the loops are ordered by their
+    /// lowest vertex index, and each loop ends at its lowest vertex index.
+    ///
     /// If a non-manifold edge vertex is found, the function will return an error. To see which
     /// specific vertices are non-manifold, use the `nonmanifold_boundary_vertices` method.
     ///
@@ -254,7 +280,7 @@ impl<'a> MeshNav<'a> {
     /// returns: Result<Vec<Vec<u32, Global>, Global>, Box<dyn Error, Global>>
     pub fn boundary_loops(&self, mask: Option<&IndexMask>) -> Result<Vec<Vec<u32>>> {
         let edges = self.boundary_edges(mask);
-        let mut edge_map = HashMap::with_hasher(default());
+        let mut edge_map = HashMap::default();
         for edge in edges {
             if edge_map.insert(edge[0], edge[1]).is_some() {
                 return Err(format!("Non-manifold edge found: {}-{}", edge[0], edge[1]).into());
@@ -263,7 +289,10 @@ impl<'a> MeshNav<'a> {
 
         let mut all_loops = Vec::new();
         let mut working = Vec::new();
-        let mut queue: HashSet<u32> = edge_map.keys().copied().collect();
+        // An ordered set, so that each loop starts from the lowest vertex index not yet visited.
+        // With a hash set the start vertex and the order of the loops came off the hash iteration
+        // order, which moves under any change of hasher.
+        let mut queue: BTreeSet<u32> = edge_map.keys().copied().collect();
 
         while !queue.is_empty() {
             if let Some(last_id) = working.last() {
@@ -277,7 +306,7 @@ impl<'a> MeshNav<'a> {
                     working.push(next_id);
                 }
             } else {
-                let start_id = *queue.iter().next().unwrap();
+                let start_id = *queue.first().unwrap();
                 queue.remove(&start_id);
                 working.push(start_id);
             }
@@ -312,7 +341,7 @@ impl<'a> MeshNav<'a> {
     pub fn compute_patch_inside_loop(&self, vertex_loop: &[u32]) -> Result<IndexMask> {
         let mut outside = IndexMask::new(self.mesh.faces().len(), false);
         let mut inside = IndexMask::new(self.mesh.faces().len(), false);
-        let mut working = HashSet::with_hasher(default());
+        let mut working = HashSet::default();
 
         // Prepare the inside and outside masks
         for i in 0..vertex_loop.len() {
@@ -363,7 +392,7 @@ mod tests {
     use super::*;
     use crate::Mesh3;
     use crate::raster2::{Point2I, RasterMapping, RasterMask};
-    use crate::{Point2, To2D, To3D};
+    use crate::{Point2, Point3, To2D, To3D};
 
     fn make_fixture() -> (RasterMask, RasterMapping, Mesh3) {
         let mapping = RasterMapping::new(Point2::new(0.0, 0.0), (100, 100), 1.0, None);
@@ -544,5 +573,126 @@ mod tests {
             4960,
             "Inner loop filled should have 4960 faces"
         );
+    }
+    /// A mesh of `n` separate triangles, face `i` using vertices `3i`, `3i+1`, `3i+2`, with the
+    /// faces listed in a scrambled order so the face list order does not match the vertex order.
+    fn separate_triangles(n: u32) -> Mesh3 {
+        let mut points = Vec::new();
+        for i in 0..n {
+            let x = i as f64;
+            points.push(Point3::new(x, 0.0, 0.0));
+            points.push(Point3::new(x, 1.0, 0.0));
+            points.push(Point3::new(x, 0.0, 1.0));
+        }
+
+        let faces = (0..n)
+            .map(|i| (i * 17) % n)
+            .map(|i| [i * 3, i * 3 + 1, i * 3 + 2])
+            .collect::<Vec<_>>();
+
+        Mesh3::new(points, faces, false)
+    }
+
+    /// Each vertex of a separate triangle is a boundary vertex, so every triangle contributes one
+    /// loop. The loops must come back ordered by their lowest vertex index, each ending on it,
+    /// however the faces were ordered in the list.
+    #[test]
+    fn boundary_loops_start_at_lowest_vertex_in_order() {
+        let mesh = separate_triangles(6);
+        let nav = MeshNav::new(&mesh);
+        let loops = nav.boundary_loops(None).unwrap();
+
+        let expected = (0..6u32)
+            .map(|i| vec![i * 3 + 2, i * 3 + 1, i * 3])
+            .collect::<Vec<_>>();
+
+        assert_eq!(loops, expected);
+    }
+
+    /// Each call builds a fresh navigation structure, which with a randomly seeded hash set would
+    /// produce a different loop order from one call to the next.
+    #[test]
+    fn boundary_loops_are_repeatable() {
+        let mesh = separate_triangles(40);
+        let first = MeshNav::new(&mesh).boundary_loops(None).unwrap();
+        assert_eq!(first.len(), 40);
+
+        for _ in 0..20 {
+            let again = MeshNav::new(&mesh).boundary_loops(None).unwrap();
+            assert_eq!(again, first);
+        }
+    }
+
+    /// The masked path has no counterpart in `MeshEdges`, so the ordering guarantee is checked
+    /// separately against a mask which cuts several loops out of a single sheet.
+    #[test]
+    fn boundary_loops_are_ordered_under_a_mask() {
+        let (mut mask, mapping, mesh) = make_fixture();
+        mask.draw_circle_mut(Point2I::new(37, 50), 20, true, false);
+        mask.draw_circle_mut(Point2I::new(63, 50), 20, true, false);
+        mask.dilate_alternating_norms_mut(1);
+        let indices = faces_from_mask(&mask, &mapping, &mesh);
+
+        let nav = MeshNav::new(&mesh);
+        let loops = nav.boundary_loops(Some(&indices)).unwrap();
+        assert_eq!(loops.len(), 4);
+
+        // Each loop ends at its own lowest vertex, and the loops are ordered by that vertex.
+        let ends = loops.iter().map(|l| *l.last().unwrap()).collect::<Vec<_>>();
+        for (l, end) in loops.iter().zip(ends.iter()) {
+            assert_eq!(l.iter().min(), Some(end));
+        }
+
+        let mut sorted_ends = ends.clone();
+        sorted_ends.sort_unstable();
+        assert_eq!(ends, sorted_ends);
+
+        for _ in 0..5 {
+            assert_eq!(nav.boundary_loops(Some(&indices)).unwrap(), loops);
+        }
+    }
+
+    /// Boundary edges come off a hash map, so they are sorted before being returned.
+    #[test]
+    fn boundary_edges_are_sorted() {
+        let (mut mask, mapping, mesh) = make_fixture();
+        mask.draw_circle_mut(Point2I::new(50, 50), 25, true, false);
+        mask.dilate_alternating_norms_mut(1);
+        let indices = faces_from_mask(&mask, &mapping, &mesh);
+
+        let nav = MeshNav::new(&mesh);
+        for mask_arg in [None, Some(&indices)] {
+            let edges = nav.boundary_edges(mask_arg);
+            assert!(!edges.is_empty());
+            assert!(edges.windows(2).all(|w| w[0] <= w[1]));
+        }
+    }
+
+    /// Non-manifold boundary vertices are collected into a hash set, so they are sorted before
+    /// being returned, matching `boundary_vertices`.
+    #[test]
+    fn nonmanifold_boundary_vertices_are_sorted() {
+        // Two triangles meeting at a single vertex, which makes that vertex non-manifold: it has
+        // two outgoing boundary edges. Built twice over, at vertices 0 and 6.
+        let points = vec![
+            Point3::new(0.0, 0.0, 0.0),
+            Point3::new(1.0, 0.0, 0.0),
+            Point3::new(1.0, 1.0, 0.0),
+            Point3::new(-1.0, 0.0, 0.0),
+            Point3::new(-1.0, 1.0, 0.0),
+            Point3::new(0.0, 5.0, 0.0),
+            Point3::new(0.0, 10.0, 0.0),
+            Point3::new(1.0, 10.0, 0.0),
+            Point3::new(1.0, 11.0, 0.0),
+            Point3::new(-1.0, 10.0, 0.0),
+            Point3::new(-1.0, 11.0, 0.0),
+        ];
+        let faces = vec![[6, 7, 8], [9, 10, 6], [0, 1, 2], [3, 4, 0]];
+        let mesh = Mesh3::new(points, faces, false);
+
+        let nav = MeshNav::new(&mesh);
+        let found = nav.nonmanifold_boundary_vertices(None);
+        assert_eq!(found, vec![0, 6]);
+        assert!(nav.boundary_loops(None).is_err());
     }
 }

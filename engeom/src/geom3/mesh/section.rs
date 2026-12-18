@@ -8,6 +8,7 @@
 //! connected runs. [`Mesh3::section_with_plane`] is the public composition of the two.
 
 use super::Mesh3;
+use crate::common::hash::{HashMap, HashSet};
 use crate::geom2::CurveGroup2;
 use crate::geom3::Aabb3;
 use crate::geom3::mesh::edges::edge_key;
@@ -17,7 +18,6 @@ use crate::{
 };
 use parry3d_f64::partitioning::TraversalAction;
 use parry3d_f64::shape::TriMesh;
-use std::collections::{HashMap, HashSet};
 
 /// The result of cutting a mesh with a plane: the section curves in world coordinates, together
 /// with the [`PlanarMap`] that brings them into the plane's two-dimensional coordinates and maps
@@ -258,7 +258,7 @@ impl Mesh3 {
 /// returns: Vec<Vec<usize, Global>, Global>
 pub(crate) fn chain_segments(segments: &[TriIntr]) -> Vec<Vec<usize>> {
     // We're going to find the count of the different edge keys.
-    let mut edge_count = HashMap::<[u32; 2], usize>::new();
+    let mut edge_count = HashMap::<[u32; 2], usize>::default();
     for segment in segments.iter() {
         *edge_count.entry(segment.key_a).or_insert(0) += 1;
         *edge_count.entry(segment.key_b).or_insert(0) += 1;

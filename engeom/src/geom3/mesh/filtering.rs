@@ -1,5 +1,6 @@
 //! This module has implementations of different ways of filtering/reducing a mesh
 
+use crate::common::hash::HashMap;
 use crate::common::points::{dist, mean_point, triangle_area};
 use crate::common::{IndexMask, PCoords};
 use crate::geom3::mesh::MeshData3;
@@ -9,7 +10,6 @@ use crate::geom3::mesh::patches::PatchFilter;
 use crate::{Mesh3, Point3, SelectOp, Selection, SurfacePoint3, UnitVec3, Vector3};
 use crate::{Plane3, Result};
 use parry3d_f64::query::PointQuery;
-use std::collections::HashMap;
 use std::f64::consts::PI;
 
 pub struct TriangleFilter<'a> {
@@ -659,7 +659,7 @@ impl<'a> MeshNearCheck<'a> {
         Self {
             this_mesh,
             ref_mesh,
-            checked: HashMap::new(),
+            checked: HashMap::default(),
             distance_tol,
             planar_tol,
             angle_tol,

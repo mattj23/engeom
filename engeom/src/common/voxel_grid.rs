@@ -22,9 +22,8 @@
 use crate::Result;
 use crate::common::IndexMask;
 use crate::common::PCoords;
+use crate::common::hash::HashMap;
 use crate::na::SVector;
-use faer::prelude::default;
-use parry3d_f64::utils::hashmap::HashMap;
 
 /// Thin a set of points by keeping the first one encountered in each voxel, reported as a mask over
 /// the input.
@@ -61,7 +60,7 @@ pub fn compute_first_per_voxel_mask<const D: usize>(
     points: &[impl PCoords<D>],
     voxel_size: f64,
 ) -> IndexMask {
-    let mut voxel_map = HashMap::with_hasher(default());
+    let mut voxel_map = HashMap::default();
     let mut mask = IndexMask::new(points.len(), false);
 
     for (i, xyz) in points.iter().enumerate() {

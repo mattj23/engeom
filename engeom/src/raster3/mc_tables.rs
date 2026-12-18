@@ -265,7 +265,7 @@ fn build_case(case: u8) -> Vec<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::{HashMap, HashSet};
+    use crate::common::hash::{HashMap, HashSet};
 
     /// The corner offsets of a face, as f64 vectors.
     fn corner(i: u8) -> [f64; 3] {
@@ -320,7 +320,7 @@ mod tests {
 
     #[test]
     fn faces_cover_every_cube_edge_twice() {
-        let mut seen: HashMap<u8, usize> = HashMap::new();
+        let mut seen: HashMap<u8, usize> = HashMap::default();
 
         for face in FACES.iter() {
             for k in 0..4 {
@@ -344,7 +344,7 @@ mod tests {
     /// head to tail instead of leaving loose ends.
     #[test]
     fn shared_edges_are_walked_in_opposite_directions() {
-        let mut seen: HashMap<u8, Vec<(u8, u8)>> = HashMap::new();
+        let mut seen: HashMap<u8, Vec<(u8, u8)>> = HashMap::default();
 
         for face in FACES.iter() {
             for k in 0..4 {

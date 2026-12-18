@@ -19,8 +19,8 @@ pub use face_set::FaceAttrSet3;
 pub use point_set::PointAttrSet3;
 
 use crate::common::IndexMask;
+use crate::common::hash::HashMap;
 use crate::{Iso3, Result, Vector3};
-use std::collections::HashMap;
 
 /// Attribute names that may not be used as keys in the point-domain open attribute map. Each name
 /// identifies a quantity that already has a typed field or is computed on demand. Rejecting these

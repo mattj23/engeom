@@ -1,8 +1,8 @@
 //! This module is for collecting tools that are useful in RANSAC
 
 use crate::Result;
+use crate::common::hash::HashSet;
 use rand::{RngExt, rng};
-use std::collections::HashSet;
 
 /// Generate `group_count` groups of `N` indices from a list of `index_count` total possibilities.
 /// The indices in a single group will be unique.
@@ -31,7 +31,7 @@ pub fn ransac_indices<const N: usize>(
     // TODO: Make a more reasonable implementation that adjusts based on the size
 
     let mut result = Vec::with_capacity(group_count);
-    let mut working = HashSet::with_capacity(N);
+    let mut working = HashSet::with_capacity_and_hasher(N, Default::default());
     let mut rng = rng();
 
     for _ in 0..group_count {

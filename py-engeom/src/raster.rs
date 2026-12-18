@@ -2,7 +2,9 @@ use numpy::ndarray::Array2;
 use numpy::{IntoPyArray, PyArray2, PyReadonlyArray2, PyUntypedArrayMethods};
 use pyo3::exceptions::PyValueError;
 use pyo3::{Bound, PyResult, pyfunction};
-use std::collections::HashSet;
+// The hash set which `engeom::raster3::clusters_from_sparse` takes, whose hasher is
+// fixed-seed rather than std's per-process random one.
+use engeom::common::hash::HashSet;
 
 #[pyfunction]
 pub fn clusters_from_sparse<'py>(
@@ -13,7 +15,7 @@ pub fn clusters_from_sparse<'py>(
         return Err(PyValueError::new_err("Expected Nx3 array of indices"));
     }
 
-    let mut working = HashSet::new();
+    let mut working = HashSet::default();
     for r in indices.as_array().rows().into_iter() {
         let idx = (r[0], r[1], r[2]);
         working.insert(idx);
