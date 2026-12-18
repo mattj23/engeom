@@ -237,7 +237,16 @@ side: the camera path would have a loud symptom and the mesh path none.
 
 Coverage today is uneven. `view_buffer.rs` tests it well
 (`view_buffer.rs:719-740, 986, 1245` assert front and back hits and that the reported face stays in
-range). `Mesh3::cast_ray` has nothing equivalent.
+range).
+
+`Mesh3::cast_ray` had two tests, which an earlier draft of this document missed. Both were anchored
+on parry rather than on engeom, so the gap was real even though the tests existed:
+`cast_rays_agree_with_parry_on_bunny` cast the same rays again through
+`mesh.tri_mesh().cast_local_ray` and asserted the two agreed, which checks parry against itself and
+says nothing once parry changes, and `cast_ray_from_inside_reports_the_back_face` read
+`tri_mesh().triangle(face).center()`. Both are now written against `points()` and `faces()` instead,
+alongside front-and-back, six-wall, and batch-agreement tests that check the point a ray reaches at
+the reported distance lies on the reported face.
 
 ### 2. Location and barycentric conventions
 
