@@ -1,9 +1,9 @@
 //! Mesh3 collision detection and distance checks
 
+use crate::common::hash::{HashMap, HashSet};
 use crate::{Iso3, Mesh3, Result};
 use parry3d_f64::query::intersection_test;
 use std::cmp::PartialEq;
-use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq)]
 enum MeshType {
@@ -30,8 +30,8 @@ impl Default for MeshCollisionSet {
 impl MeshCollisionSet {
     pub fn new() -> Self {
         Self {
-            meshes: HashMap::new(),
-            exceptions: HashSet::new(),
+            meshes: HashMap::default(),
+            exceptions: HashSet::default(),
         }
     }
 

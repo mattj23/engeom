@@ -1,8 +1,9 @@
 //! Mesh3 edge structure
 
 use super::Mesh3;
+use crate::common::hash::{HashMap, HashSet};
 use crate::{Point3, Result};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 
 type EdgesFacesLoops = (Vec<[u32; 2]>, Vec<[u32; 3]>, Vec<Vec<u32>>);
 
@@ -86,7 +87,7 @@ impl Mesh3 {
             return false;
         }
 
-        let mut directed = HashSet::with_capacity(faces.len() * 3);
+        let mut directed = HashSet::with_capacity_and_hasher(faces.len() * 3, Default::default());
         for f in faces {
             for (a, b) in [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])] {
                 if !directed.insert((a, b)) {
@@ -124,7 +125,7 @@ pub fn naive_edges(faces: &[[u32; 3]]) -> Vec<[u32; 2]> {
 /// Given a reference list of all edges, return a sorted list of unique edges and the number of
 /// times each edge appeared in the original list.
 pub fn unique_edges(all_edges: &[[u32; 2]]) -> Vec<([u32; 2], usize)> {
-    let mut unique = HashMap::new();
+    let mut unique = HashMap::default();
     for edge in all_edges {
         let key = edge_key(edge);
         let count = unique.entry(key).or_insert(0);
@@ -190,7 +191,7 @@ fn identify_edges(faces: &[[u32; 3]]) -> Result<EdgesFacesLoops> {
         .collect();
 
     // Let's remap the face edges to the unique edges and build the boundary map at the same time
-    let mut boundary_map = HashMap::new();
+    let mut boundary_map = HashMap::default();
     let mut face_edges = Vec::new();
     for face_chunk in direct_edges.chunks(3) {
         let i0 = to_unique_index[&edge_key(&face_chunk[0])];

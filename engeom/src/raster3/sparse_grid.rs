@@ -31,9 +31,8 @@
 //! compared directly with a stored result.
 
 use crate::common::PCoords;
+use crate::common::hash::HashMap;
 use crate::{Aabb3, Point3, Result};
-use faer::prelude::default;
-use parry3d_f64::utils::hashmap::HashMap;
 
 /// The number of voxels along one edge of a block.
 pub const BLOCK_EDGE: usize = 8;
@@ -257,7 +256,7 @@ impl<V: VoxelValue> SparseGrid3<V> {
         Ok(Self {
             voxel_size,
             origin,
-            blocks: HashMap::with_hasher(default()),
+            blocks: HashMap::default(),
         })
     }
 
@@ -465,7 +464,7 @@ impl<V: VoxelValue> SparseGrid3<V> {
             return Err(format!("Radius must be finite and non-negative, got {radius}").into());
         }
 
-        let mut found: HashMap<BlockKey3, ()> = HashMap::with_hasher(default());
+        let mut found: HashMap<BlockKey3, ()> = HashMap::default();
 
         for point in points.iter() {
             let c = point.coords();

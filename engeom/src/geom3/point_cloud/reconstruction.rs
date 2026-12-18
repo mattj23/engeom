@@ -527,6 +527,7 @@ fn build_field<'a, T: KdTreeSearch<3> + Sync>(
 mod tests {
     use super::*;
     use crate::Mesh3;
+    use crate::common::hash::HashMap;
 
     /// Reconstruct a primitive from a Poisson sample of its surface and return the deviation in
     /// voxels, the mesh, and the reconstruction report.
@@ -566,7 +567,7 @@ mod tests {
 
     /// Assert a mesh is closed and consistently wound.
     fn assert_closed(mesh: &MeshData3, context: &str) {
-        let mut directed = std::collections::HashMap::new();
+        let mut directed = HashMap::default();
         for face in mesh.faces() {
             for k in 0..3 {
                 *directed

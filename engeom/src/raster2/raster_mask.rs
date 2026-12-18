@@ -1,10 +1,10 @@
 use crate::Result;
+use crate::common::hash::HashMap;
 use crate::image::imageops::{self, FilterType};
 use crate::image::{GenericImage, GrayImage, ImageFormat, ImageReader, Luma};
 use crate::na::DMatrix;
 use crate::raster2::index_iter::IndexIter;
 use crate::raster2::{LabeledRegions, Point2I, zhang_suen_thinning};
-use faer::prelude::default;
 use imageproc::distance_transform::{Norm, euclidean_squared_distance_transform};
 use imageproc::drawing::{
     draw_filled_circle_mut, draw_filled_rect_mut, draw_hollow_circle_mut, draw_hollow_rect_mut,
@@ -13,7 +13,6 @@ use imageproc::drawing::{
 use imageproc::morphology::{dilate_mut, erode_mut};
 use imageproc::rect::Rect;
 use imageproc::region_labelling::Connectivity;
-use parry2d_f64::utils::hashmap::HashMap;
 use std::io::BufWriter;
 use std::path::Path;
 
@@ -701,9 +700,14 @@ impl RasterMask {
     /// the triangular mesh structure from the connectivity of the mask pixels, but the actual
     /// vertices will be calculated through some operation on the pixel index on some other
     /// data structure, such as a ScalarRaster or a UV map.
+    ///
+    /// The vertices come back in raster scan order, but the faces are emitted while iterating a
+    /// hash map, so their order is repeatable for a given mask without being meaningful. Nothing
+    /// about the geometry depends on it; compare face lists from this function as sets, or sort
+    /// them, rather than element by element.
     pub fn triangle_structure(&self) -> (Vec<Point2I>, Vec<[u32; 3]>) {
         let mut vertices = Vec::new();
-        let mut by_index = HashMap::with_hasher(default());
+        let mut by_index = HashMap::default();
         for p in self.iter_true() {
             vertices.push(p);
             by_index.insert(p, (vertices.len() - 1) as u32);

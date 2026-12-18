@@ -1,12 +1,12 @@
 //! This module exists to help generate a visual outline of a mesh
 
 use super::Mesh3;
+use crate::common::hash::{HashMap, HashSet};
 use crate::common::points::{fill_gaps, mid_point};
 use crate::geom3::mesh::algorithms;
 use crate::geom3::mesh::edges::{edge_key, naive_edges, unique_edges};
 use crate::{Point3, Result, UnitVec3, Vector3};
 use parry3d_f64::query::{Ray, RayCast};
-use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
 type CEdgeTypes = (HashSet<[u32; 2]>, HashMap<[u32; 2], [u32; 2]>);
 
@@ -260,8 +260,8 @@ impl Mesh3 {
         let naive = naive_edges(self.shape.indices());
         let unique = unique_edges(&naive);
 
-        let mut boundaries = HashSet::new();
-        let mut corners = HashMap::new();
+        let mut boundaries = HashSet::default();
+        let mut corners = HashMap::default();
 
         for (key, count) in unique {
             if count == 1 {

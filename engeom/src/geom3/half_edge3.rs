@@ -36,6 +36,7 @@ pub(crate) mod difference;
 mod repair;
 mod smoothing;
 
+use crate::common::hash::HashMap;
 use crate::{Mesh3, MeshData3, MeshView3, Point3, Result, Vector3};
 use alum::{
     Adaptor, CrossProductAdaptor, DotProductAdaptor, FloatScalarAdaptor, Handle, HasIterators,
@@ -46,7 +47,6 @@ pub use decimate::{
     DecimateTarget, ErrorMethod, Placement, QuadricKind, ToleranceVolumeDecimator,
 };
 pub use repair::{RepairOpts, RepairReport, Repaired, repair_buffers};
-use std::collections::HashMap;
 use std::error::Error;
 
 /// The `alum` mesh type that [`HalfEdgeMesh3`] wraps.
@@ -124,7 +124,7 @@ impl HalfEdgeMesh3 {
     pub fn new() -> Self {
         Self {
             inner: AlumMesh::new(),
-            vertex_scalars: HashMap::new(),
+            vertex_scalars: HashMap::default(),
             error_volume_stale: false,
         }
     }
@@ -178,7 +178,7 @@ impl HalfEdgeMesh3 {
     pub fn from_alum(inner: AlumMesh) -> Self {
         Self {
             inner,
-            vertex_scalars: HashMap::new(),
+            vertex_scalars: HashMap::default(),
             error_volume_stale: false,
         }
     }

@@ -3,18 +3,20 @@
 
 use crate::Result;
 use crate::common::IndexMask;
+use crate::common::hash::{HashMap, HashSet};
 use crate::geom3::mesh::edges::edge_key;
 use crate::geom3::mesh::patches::{PatchFilter, PatchLabels};
 use crate::geom3::mesh::view::MeshView3;
-use faer::prelude::default;
-use parry3d_f64::utils::hashmap::HashMap;
-use parry3d_f64::utils::hashset::HashSet;
 use std::collections::BTreeSet;
 
 pub struct MeshNav<'a> {
     pub mesh: MeshView3<'a>,
     pub face_to_edges: Vec<[[u32; 2]; 3]>,
-    pub edge_to_faces: HashMap<[u32; 2], Vec<u32>>,
+
+    /// The faces which use each undirected edge key. Private because the map's hasher is an
+    /// implementation detail, and because iterating it directly is how callers end up depending
+    /// on hash order; read it through `edge_to_faces`.
+    edge_to_faces: HashMap<[u32; 2], Vec<u32>>,
 }
 
 impl<'a> MeshNav<'a> {
@@ -25,7 +27,7 @@ impl<'a> MeshNav<'a> {
     pub fn new(mesh: impl Into<MeshView3<'a>>) -> Self {
         let mesh = mesh.into();
         let mut face_to_edges = Vec::new();
-        let mut edge_to_faces: HashMap<[u32; 2], Vec<u32>> = HashMap::with_hasher(default());
+        let mut edge_to_faces: HashMap<[u32; 2], Vec<u32>> = HashMap::default();
 
         for (i, face) in mesh.faces().iter().enumerate() {
             let e0 = edge_key(&[face[0], face[1]]);
@@ -43,6 +45,16 @@ impl<'a> MeshNav<'a> {
             face_to_edges,
             edge_to_faces,
         }
+    }
+
+    /// The map from an undirected edge key, as produced by `edge_key`, to the indices of the
+    /// faces which use that edge. A boundary edge has one face, an interior edge two, and a
+    /// non-manifold edge more than two.
+    ///
+    /// Iteration order is repeatable for a given face list but is not otherwise meaningful, so
+    /// sort anything derived from it where the order matters.
+    pub fn edge_to_faces(&self) -> &HashMap<[u32; 2], Vec<u32>> {
+        &self.edge_to_faces
     }
 
     pub fn faces_with_vertex(&self, vertex: u32) -> Vec<u32> {
@@ -223,9 +235,9 @@ impl<'a> MeshNav<'a> {
     ///
     /// returns: Vec<u32, Global>, sorted by vertex index
     pub fn nonmanifold_boundary_vertices(&self, mask: Option<&IndexMask>) -> Vec<u32> {
-        let mut duplicates = HashSet::with_hasher(default());
+        let mut duplicates = HashSet::default();
         let edges = self.boundary_edges(mask);
-        let mut edge_map = HashMap::with_hasher(default());
+        let mut edge_map = HashMap::default();
         for edge in edges {
             if edge_map.insert(edge[0], edge[1]).is_some() {
                 duplicates.insert(edge[0]);
@@ -239,7 +251,7 @@ impl<'a> MeshNav<'a> {
 
     pub fn boundary_vertices(&self, mask: Option<&IndexMask>) -> Vec<u32> {
         let edges = self.boundary_edges(mask);
-        let mut vertices = HashSet::with_hasher(default());
+        let mut vertices = HashSet::default();
         for edge in edges {
             vertices.insert(edge[0]);
             vertices.insert(edge[1]);
@@ -268,7 +280,7 @@ impl<'a> MeshNav<'a> {
     /// returns: Result<Vec<Vec<u32, Global>, Global>, Box<dyn Error, Global>>
     pub fn boundary_loops(&self, mask: Option<&IndexMask>) -> Result<Vec<Vec<u32>>> {
         let edges = self.boundary_edges(mask);
-        let mut edge_map = HashMap::with_hasher(default());
+        let mut edge_map = HashMap::default();
         for edge in edges {
             if edge_map.insert(edge[0], edge[1]).is_some() {
                 return Err(format!("Non-manifold edge found: {}-{}", edge[0], edge[1]).into());
@@ -329,7 +341,7 @@ impl<'a> MeshNav<'a> {
     pub fn compute_patch_inside_loop(&self, vertex_loop: &[u32]) -> Result<IndexMask> {
         let mut outside = IndexMask::new(self.mesh.faces().len(), false);
         let mut inside = IndexMask::new(self.mesh.faces().len(), false);
-        let mut working = HashSet::with_hasher(default());
+        let mut working = HashSet::default();
 
         // Prepare the inside and outside masks
         for i in 0..vertex_loop.len() {

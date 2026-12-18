@@ -42,14 +42,13 @@
 
 use super::{Mesh3, MeshData3};
 use crate::common::IndexMask;
+use crate::common::hash::{Entry, HashMap};
 use crate::geom3::point_cloud::PointCloud3;
 use crate::{Point3, Result, SurfacePoint3, UnitVec3};
-use faer::prelude::default;
 use parry3d_f64::bounding_volume::Aabb;
 use parry3d_f64::query::PointQuery;
 use parry3d_f64::query::details::intersection_test_aabb_triangle;
 use parry3d_f64::shape::Triangle;
-use parry3d_f64::utils::hashmap::{Entry, HashMap};
 use rayon::prelude::*;
 
 /// How many faces one rayon task rasterizes before its partial result is merged into the whole.
@@ -135,7 +134,7 @@ pub fn compute_voxel_surface_points(
         .enumerate()
         .map(|(chunk_i, chunk)| {
             let base = chunk_i * FACE_CHUNK;
-            let mut local: HashMap<[i32; 3], CellBest> = HashMap::with_hasher(default());
+            let mut local: HashMap<[i32; 3], CellBest> = HashMap::default();
 
             for (offset, face) in chunk.iter().enumerate() {
                 let face_index = (base + offset) as u32;
@@ -176,24 +175,21 @@ pub fn compute_voxel_surface_points(
 
             local
         })
-        .reduce(
-            || HashMap::with_hasher(default()),
-            |mut a, b| {
-                for (key, candidate) in b {
-                    match a.entry(key) {
-                        Entry::Occupied(mut e) => {
-                            if candidate.beats(e.get()) {
-                                e.insert(candidate);
-                            }
-                        }
-                        Entry::Vacant(e) => {
+        .reduce(HashMap::default, |mut a, b| {
+            for (key, candidate) in b {
+                match a.entry(key) {
+                    Entry::Occupied(mut e) => {
+                        if candidate.beats(e.get()) {
                             e.insert(candidate);
                         }
                     }
+                    Entry::Vacant(e) => {
+                        e.insert(candidate);
+                    }
                 }
-                a
-            },
-        );
+            }
+            a
+        });
 
     let mut cells: Vec<([i32; 3], CellBest)> = best.into_iter().collect();
     cells.sort_unstable_by_key(|(key, _)| *key);

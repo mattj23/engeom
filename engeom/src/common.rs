@@ -8,6 +8,7 @@ pub mod cubic_spline;
 mod discrete_domain;
 mod domain_map;
 pub mod domain_window;
+pub mod hash;
 mod index_mask;
 pub mod indices;
 pub mod interval;
