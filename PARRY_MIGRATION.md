@@ -1,0 +1,326 @@
+# The parry glam migration: surface inventory and plan
+
+Written 2026-12-18 on branch `parry_glam_prep`, against `parry3d-f64` / `parry2d-f64` 0.25.1.
+
+This is the standing record of what `engeom` depends on in `parry`, which of those dependencies the
+glam migration disturbs, and how we intend to cross. It exists to be read before the migration
+starts and checked against while it runs. It is not user documentation.
+
+## Why this is not a routine version bump
+
+Parry 0.26.0 replaced nalgebra with glam, through the `glamx` crate, as its public linear algebra
+library. Its own changelog calls this "a major breaking change affecting almost all public APIs."
+The current release is 0.31.1; 0.31.0 is yanked.
+
+Released since 0.25.1:
+
+| version | headline |
+|---|---|
+| 0.25.2, 0.25.3 | additive, `encase` feature, `Voxels` speedup |
+| **0.26.0** | **nalgebra to glam** |
+| 0.26.1 | `Bvh::traverse_indexed`; fixes `Bvh::optimize_incremental` determinism after deserialization |
+| 0.27.0 | `glamx 0.2` (`glam 0.32`) |
+| 0.28.0 | `CompositeShapeRef::project_local_point` and `..._and_get_feature` now return `Option` and take `max_dist`; `glamx 0.3` (`glam 0.33`); `Bvh::scale` requires non-zero components |
+| 0.29.0 | `<Polyline as TypedCompositeShape>::PartNormalConstraints` becomes `SegmentPseudoNormals`; oriented 2D polylines |
+| 0.30.0 | `simd-stable` / `simd-nightly` removed; `ContactManifold::subshape_pos1/2` no longer public fields |
+| 0.30.1, 0.30.2 | fixes, including point projection on degenerate triangles reporting the point as inside |
+| 0.31.0 (yanked) | sub-shape identification rework, including the ray-cast feature change below |
+| 0.31.1 | `CompositeShapeRef` queries report the sub-shape index alongside the result instead of overwriting it |
+
+What 0.26.0 removes is the set of nalgebra concepts this library is built on:
+
+- `Point<Real>` is removed. Points and vectors are unified as `Vector`.
+- `UnitVector` is removed. Normalization is no longer carried in the type.
+- `Isometry` becomes `Pose`; `Rotation` becomes `Rot2` / `Rot3`; `Translation` is removed.
+- `Aabb::mins` and `Aabb::maxs` become `Vector` instead of `Point`.
+- parry re-exports `glamx` in place of nalgebra, so `parry3d_f64::na` goes away.
+
+`engeom/src/geom3.rs:60-63` and `engeom/src/geom2.rs:26-29` define `Point3`, `Vector3`, `UnitVec3`,
+`Iso3` and their 2D peers as nalgebra types reached **through** that re-export, and
+`engeom/src/lib.rs:28-30` re-exports `parry2d`, `parry3d`, and `na` publicly. Read naively, the
+migration therefore deletes the Point/Vector distinction that `CONVENTIONS.md` is organized around,
+and takes `py-engeom` and every downstream consumer with it.
+
+## The decision: nalgebra stays
+
+`engeom` will take `nalgebra` as a direct dependency rather than inheriting it from parry. Every
+public alias keeps its current meaning, the Point/Vector distinction survives, and conversion to
+glam happens only where we call into parry. The migration becomes an internal refactor with no API
+break.
+
+This is not merely the conservative choice. The surface splits unevenly:
+
+- **83 files** reference nalgebra through `na::`. Under this decision, none of them move.
+- **40 files** touch parry's own API (`shape`, `query`, `partitioning`, `bounding_volume`,
+  `transformation`, `utils`). These are the migration.
+
+So the decision converts roughly two thirds of the apparent problem into no work at all. It also
+keeps the numeric code (`DMatrix`, `Dyn`, `RawStorageMut` in the SVD and Levenberg-Marquardt
+jacobians) untouched, which glam could not express in any case, having no dynamic matrix type.
+
+The conversion boundary sits at the parry call, not at the type alias. Parry's changelog names
+`nalgebra = { version = "0.34", features = ["convert-glam030"] }` with
+`glamx = { version = "0.1", features = ["nalgebra"] }` as the bridge, and `.into()` as the
+conversion. That pairing is stated for 0.26.0 only; 0.27 moved to glamx 0.2 and 0.28 to glamx 0.3,
+and the changelog does not name the matching nalgebra features. Confirm the pairing for whatever
+version we target before relying on it.
+
+Two aliases are genuinely parry types rather than nalgebra ones and cannot be preserved this way:
+
+- `Aabb2` (`engeom/src/geom2/aabb2.rs:7`) and `Aabb3` (`engeom/src/geom3.rs:79`), whose `mins` and
+  `maxs` change type
+- `Ray2` (`engeom/src/geom2.rs`), a public alias of `parry2d_f64::query::Ray`
+
+Both are public. They need either a wrapper of our own or an accepted break.
+
+## The surface
+
+### Shapes
+
+| item | files |
+|---|---|
+| `TriMesh` (3D) | `geom3/mesh.rs`, `geom3/mesh/section.rs` |
+| `TriMesh` (2D) | `geom3/mesh/flat_domain.rs` |
+| `TriMeshFlags` | `geom3/mesh.rs` |
+| `Polyline` (2D) | `geom2/curve2.rs`, `geom2/polyline2.rs` |
+| `Polyline` (3D) | `geom3/curve3.rs` |
+| `ConvexPolygon` | `geom2/curve2.rs`, `geom2/hull.rs` |
+| `Triangle` | `geom3/mesh/sampling.rs`, `geom3/mesh/voxelize.rs`, `geom3/mesh/algorithms/volumes.rs` |
+| `FeatureId` | `geom3/mesh/queries.rs`, `sensors/camera/view_buffer.rs` |
+| `TrianglePointLocation` | `geom3/mesh/queries.rs` |
+
+Note that `Mesh3` holds its `TriMesh` internally because `TriMesh::new` unconditionally calls
+`rebuild_bvh()`, not because engeom chose that shape. That constraint is recorded in
+`geom3/point_cloud.rs`'s module doc and in `engeom/tests/kd_tree_backends.md`.
+
+### Queries
+
+| item | files |
+|---|---|
+| `Ray` | 12 sites: `geom2.rs` (as the public `Ray2`), `geom2/curve2.rs`, `geom2/line2.rs`, `geom2/polyline2.rs`, `geom3.rs`, `geom3/mesh/outline.rs`, `io/lptf3/comprehensive.rs`, `sensors/camera.rs`, `sensors/camera/pinhole.rs`, `sensors/camera/view_buffer.rs`, `sensors/laser_profile.rs`, `py-engeom/src/ray_casting.rs` |
+| `RayCast`, `RayIntersection` | `geom3/mesh/outline.rs`, `geom3/mesh/queries.rs`, `io/lptf3/comprehensive.rs`, `sensors/camera/view_buffer.rs`, `sensors/laser_profile.rs`, `py-engeom/src/ray_casting.rs` |
+| `PointQuery` | `geom3/mesh/queries.rs`, `geom3/mesh/filtering.rs`, `geom3/mesh/voxelize.rs`, `geom3/mesh/flat_domain.rs` |
+| `PointQueryWithLocation` | `geom3/mesh/queries.rs`, `geom3/mesh/flat_domain.rs`, `geom3/curve3.rs`, `geom2/curve2/queries.rs` |
+| `SplitResult` | `common.rs` (re-exported publicly), `geom3/mesh.rs`, `geom2/curve2/partitioning.rs`, `py-engeom/src/mesh.rs` |
+| `closest_points`, `ClosestPoints` | `geom2/curve2/queries.rs` |
+| `intersection_test` | `geom3/mesh/collisions.rs` |
+| `details::intersection_test_aabb_triangle` | `geom3/mesh/voxelize.rs`, `geom3/mesh/algorithms/volumes.rs` |
+
+`geom2/curve2/partitioning.rs` imports `SplitResult` from **parry3d**, in a 2D module. Harmless
+today, since the type is dimension-free, but it will read as a mistake during the migration.
+
+### BVH
+
+| item | files |
+|---|---|
+| `bvh().traverse` with `TraversalAction` and `leaf_data()` | `geom2/polyline2.rs:120`, `geom2/curve2/queries.rs:131`, `geom2/curve2/densities.rs:59`, `geom3/mesh/section.rs:385`, `geom3/mesh/flat_domain.rs:292`, `geom3/mesh/transverse.rs:449` |
+| `bvh().find_best` with a lower-bound heuristic | `geom3/mesh/queries.rs:135` |
+
+`Qbvh` became `Bvh` back in 0.22.0-beta.0, which also removed the `*Visitor` structures in favour of
+`traverse`, `search_best`, `leaves`, and `leaf_pairs`. The changelog does not mention `find_best`,
+`leaf_data`, or `TraversalAction` at all after that point, so the names we call may already differ
+from the current ones. Check the source, not the changelog, for these.
+
+### Bounding volumes and transformation
+
+| item | files |
+|---|---|
+| `Aabb` | `geom2/aabb2.rs` and `geom3.rs` as public aliases, plus `geom2/curve2.rs`, `geom3/mesh.rs`, `geom3/mesh/voxelize.rs` |
+| `BoundingVolume` | `geom2/boundary2.rs`, `geom2/curve_group2.rs`, `geom3/curve_group3.rs`, `py-engeom/src/bounding.rs` |
+| `transformation::convex_hull_idx` (2D) | `geom2/hull.rs` |
+| `transformation::convex_hull` (2D) | `geom3/align3/mesh.rs:518` |
+| `transformation::convex_hull` (3D) | `geom3/mesh.rs:852` |
+
+### utils, which is the cheapest thing to drop
+
+Seven files import `parry3d_f64::utils::hashmap::HashMap` or `utils::hashset::HashSet`:
+`common/voxel_grid.rs`, `geom3/half_edge3/repair.rs`, `geom3/mesh/nav_structure.rs`,
+`geom3/mesh/voxelize.rs`, `raster2/raster_mask.rs`, `raster3/marching_cubes.rs`,
+`raster3/sparse_grid.rs`.
+
+None is a geometric dependency. With `enhanced-determinism` off, which is our configuration since
+`engeom/Cargo.toml:30-31` enables only `serde-serialize`, parry's aliases resolve to:
+
+```rust
+pub type HashMap<K, V> = hashbrown::hash_map::HashMap<K, V, foldhash::fast::FixedState>;
+pub type HashSet<K>    = hashbrown::hash_set::HashSet<K, foldhash::fast::FixedState>;
+```
+
+So we are already using hashbrown; parry is only the path we reach it by. `hashbrown` 0.16.0 and
+`foldhash` 0.2.0 are both already in the tree as parry dependencies, and `hashbrown` 0.15.4 arrives
+separately through `spade`.
+
+Note which `foldhash` state parry names. `hashbrown`'s own default hasher is **randomly** seeded:
+`DefaultHashBuilder` wraps `foldhash::fast::RandomState` (`hashbrown-0.16.0/src/hasher.rs`). Parry
+names `FixedState` instead, so standardizing on a bare `hashbrown::HashMap` would quietly drop the
+determinism these seven sites have. The hasher has to be named explicitly, which means `foldhash`
+becomes a direct dependency rather than something inherited.
+
+The awkwardness shows in how these sites construct the container. Because the hasher type is not
+nameable without a `foldhash` dependency of our own, all seven files do
+`use faer::prelude::default;` and then `HashMap::with_hasher(default())`. Each is therefore coupled
+to both parry and faer to get one hash map.
+
+**What matters in the swap is the hasher, not the container.** `foldhash::fast::FixedState` is a
+fixed seed, where `std::collections`' default is randomized per process. Iteration order is
+therefore reproducible across runs of a given build, and a naive move to `std::collections` would
+expose any site that leans on it.
+
+Auditing the seven:
+
+**Four are safe.** `voxelize.rs:198-199` collects into a `Vec` and `sort_unstable_by_key`.
+`sparse_grid.rs:360-362` sorts inside `block_keys()`, whose doc comment states that calling it more
+than once retains the result. `marching_cubes.rs:97` consumes that already-sorted output.
+`voxel_grid.rs:64` only ever calls `contains_key` and `insert`, and never iterates.
+
+**One is reproducible rather than order-independent.** `repair.rs:439` iterates keys and ranks faces
+within each key deterministically, by quality then face index, but cross-key order can still decide
+which face is dropped when one face is shared between two non-manifold edges.
+
+**Two depend on hash order for their output.** `nav_structure.rs:266` is described below.
+`RasterMask::triangle_structure` (`raster_mask.rs:704-715`) builds its vertices from `iter_true()`,
+which is a deterministic raster scan, but then emits faces with `for (p, i) in by_index.iter()`, so
+the face order of every mesh it generates comes off hash iteration. Face order is not geometry, so
+the mesh is equally correct either way, but it is not reproducible across a hasher change and
+nothing documents that.
+
+### `MeshNav::boundary_loops` is nondeterministic, and FixedState is hiding it
+
+`geom3/mesh/nav_structure.rs:255-293` builds
+
+```rust
+let mut queue: HashSet<u32> = edge_map.keys().copied().collect();
+```
+
+and then picks each loop's start with `let start_id = *queue.iter().next().unwrap();`
+(`nav_structure.rs:280`). Both the order of the returned loops and the start vertex of each come
+straight off hash iteration.
+
+This is the same defect that the `deterministic_boundary_loops` work fixed in the other
+implementation. `MeshEdges::boundary_loops` (`geom3/mesh/edges.rs:139`) now builds
+
+```rust
+let mut queue: BTreeSet<u32> = boundary_map.keys().copied().collect();
+```
+
+with the comment at `edges.rs:143-146`, "An ordered set, so that each loop starts from the lowest
+vertex index not yet visited," and is covered by `boundary_loops_start_at_lowest_vertex_in_order`
+and `boundary_loops_are_repeatable` (`edges.rs:224,231`). `MeshNav` never received the fix.
+
+It is masked today: `FixedState` makes the order reproducible for a given build, so the existing
+test at `nav_structure.rs:507` passes consistently. It would change under a different `hashbrown`
+version, a different `foldhash` version, or any change of hasher, including the one this migration
+performs. The fix is `edges.rs`'s: a `BTreeSet`, and a test asserting the documented order.
+
+## The five contracts that would break silently
+
+These are behaviors `engeom` reads today without asserting anything about. A change in any of them
+compiles and returns wrong geometry.
+
+### 1. The back face ray encoding
+
+`geom3/mesh/queries.rs:319-326` and `sensors/camera/view_buffer.rs:209-216` both contain the same
+comment, "a trimesh reports a back face by offsetting the index by the face count," and both undo
+the offset by subtracting the face count.
+
+Parry 0.31.0 changed this. Its changelog: "Query results now report the feature of the sub-shape
+they hit rather than one encoding that sub-shape's index: a `TriMesh` ray-cast reports the
+triangle's own face, and the triangle itself is the result's `subshape`." `TriMesh::is_backface` and
+`TriMesh::triangle_normal` changed with it. The changelog does not give the old or new formula, so
+the source is the authority.
+
+Expected consequence, to be confirmed against the source rather than assumed: if the new behavior
+never reports an index above the face count, then `feature >= face_count` is never true, the
+subtraction never fires, `view_buffer.rs` reports every hit as a front face, and `queries.rs` keeps
+returning a correct index by accident. That asymmetry is what makes this worth testing on the mesh
+side: the camera path would have a loud symptom and the mesh path none.
+
+Coverage today is uneven. `view_buffer.rs` tests it well
+(`view_buffer.rs:719-740, 986, 1245` assert front and back hits and that the reported face stays in
+range). `Mesh3::cast_ray` has nothing equivalent.
+
+### 2. Location and barycentric conventions
+
+Two conventions, both read positionally out of a tuple.
+
+In 2D and 3D polylines, `project_local_point_and_get_location` returns
+`(edge_index, SegmentPointLocation)`, and we take `barycentric_coordinates()[1]` as the fraction
+along the edge: `geom2/curve2/queries.rs:20-28`, `geom3/curve3.rs:243,265`.
+
+On a triangle mesh it returns `(tri_id, TrianglePointLocation)`, and we take
+`barycentric_coordinates()` as `[u, v, w]` against the face's `a, b, c`:
+`geom3/mesh/queries.rs:107`, and `Mesh3::at_barycentric` at `queries.rs:49`.
+
+The changelog never mentions `SegmentPointLocation`, `TrianglePointLocation`, or
+`barycentric_coordinates`, which means the migration gets no warning from it either way.
+
+### 3. `is_solid`
+
+Threaded into every `project_local_point_and_get_location` call in `geom3/mesh/queries.rs` (lines
+33, 76, 130, 142, 167, 191) and never tested as a behavior. Parry documents it as controlling
+whether a point inside a closed shape projects to itself or to the surface, and it sets
+`PointProjection::is_inside`. 0.30.2 fixed "point projection on degenerate triangles reporting the
+point as inside," which is evidence this area moves.
+
+### 4. Convex hull winding
+
+Parry has documented 2D convex hull output as counter-clockwise since 0.8.0, and three sites depend
+on it:
+
+- `geom2/hull.rs` calls `convex_hull_idx` and returns indices
+- `geom3/align3/mesh.rs:518` calls the 2D `convex_hull` and takes the mean of the returned points
+- `geom3/mesh.rs:852` calls the 3D `transformation::convex_hull` and builds a `Mesh3` from the
+  vertices and faces it returns
+
+Nothing asserts the winding, nor that `convex_hull_idx`'s indices agree with the points
+`convex_hull` returns from the same input. The 3D call is the one with the most to lose, since it
+constructs a mesh whose face winding decides which way its normals point. Note that engeom's own
+`convex_hull_2d` (`geom2/hull.rs:27`), `Mesh3::convex_hull`, and `RasterMask::convex_hull` are
+separate functions and account for most apparent `convex_hull` hits in the tree; only the three
+sites above reach parry.
+
+### 5. `SplitResult`
+
+Publicly re-exported from `engeom/src/common.rs` and matched on in `geom3/mesh.rs`,
+`geom2/curve2/partitioning.rs`, and `py-engeom/src/mesh.rs`. The changelog does not name it after
+0.12.1, but 0.28.0 and 0.30.2 both carry fixes to the mesh-plane intersection code behind it,
+including `TriMesh::intersection_with_local_plane` looping forever on degenerate adjacency.
+
+## How the tests are written
+
+Every test added in preparation asserts only on `engeom`'s own API and never names a parry type, a
+`TrianglePointLocation`, or a `FeatureId`. A test that reaches into parry is not an oracle, because
+the migration will rewrite it along with the code it tests.
+
+Tests live in-module under `#[cfg(test)]`, matching the rest of the crate. Fixtures come from
+`engeom/src/lib.rs` (`stanford_bun_2/3/4`, `engine_blade`, `airfoil_curve`) and seeded generators
+from `engeom/src/common/random_geometry.rs`.
+
+A small number of existing tests do reach into parry, for instance `geom3/mesh/queries.rs:560,578`
+matching on `TrianglePointLocation`. They are left alone for now and revisited during the migration.
+
+## Order of work
+
+Two pieces come out of this branch and land on `develop` first, because neither depends on the
+migration and both are worth having whether or not it happens:
+
+1. **Fix `MeshNav::boundary_loops`** (`develop`). A bug today, and the same defect class PR #28
+   already fixed in `MeshEdges`. Leaving it on a long-lived branch means `develop` and `main` carry
+   it for that whole time.
+2. **Standardize every hash container in `engeom/src` on hashbrown** (`develop`), naming
+   `foldhash::fast::FixedState` explicitly. 24 files: 17 reach std's types, 6 reach parry's, and
+   `raster3/marching_cubes.rs` reaches both. This decouples seven files from parry and from the
+   `use faer::prelude::default` idiom, shrinking the migration from 40 files to 33 before it starts.
+   Must follow the fix above, so it lands on code whose determinism no longer depends on the hasher.
+
+Then, back on this branch:
+
+3. This document.
+4. The five contracts above, each tested in the module that owns it.
+5. The modules that are both parry-dependent and thinly tested, worst first: `geom2/polyline2.rs`,
+   `geom3/curve3.rs`, `geom2/curve2/queries.rs`, the `geom3.rs` / `geom2.rs` aliases and `Aabb`,
+   `geom2/hull.rs`, `geom3/mesh/outline.rs`, `geom3/mesh/collisions.rs`,
+   `geom2/curve2/densities.rs`.
+6. Only then the version bump, the nalgebra bridge, and the conversion shims.
+
+The branch stays on 0.25.1 through step 5, and is merged from `develop` as that moves.
