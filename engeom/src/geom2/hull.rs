@@ -479,6 +479,7 @@ impl PivotPoint {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use approx::assert_relative_eq;
 
     #[test]
     fn known_bad_case() {
@@ -638,5 +639,97 @@ mod tests {
             .into_iter()
             .map(|p| Point2::new(p[0], p[1]))
             .collect::<Vec<_>>()
+    }
+
+    // --- The winding of `convex_hull_2d` ----------------------------------------------------
+    //
+    // `convex_hull_2d` is a direct wrapper around the underlying library's hull, whose indices it
+    // documents as counter-clockwise. Two consumers read that winding rather than just the set of
+    // points: `point_order_direction` below, and the copy of its logic in `Curve2::from_points_ccw`,
+    // both of which decide a sequence's direction by summing the signs of consecutive hull index
+    // differences, and `BallPivotStart::StartOnConvex`, which rotates the first hull edge by a
+    // quarter turn to get a direction pointing out of the hull. A hull returned the other way
+    // round flips all of them, with nothing to catch it.
+
+    /// Twice the signed area of a polygon in the order given: positive counter-clockwise.
+    fn shoelace(points: &[Point2]) -> f64 {
+        (0..points.len())
+            .map(|i| {
+                let a = points[i];
+                let b = points[(i + 1) % points.len()];
+                a.x * b.y - b.x * a.y
+            })
+            .sum()
+    }
+
+    /// A ring of eight points counter-clockwise from the +x axis, with four points well inside it
+    /// so that the hull has to leave something out, listed in an order that is neither the ring's
+    /// nor sorted.
+    fn ring_with_interior() -> Vec<Point2> {
+        let mut points: Vec<Point2> = (0..8)
+            .map(|i| {
+                let a = i as f64 * PI / 4.0;
+                Point2::new(10.0 * a.cos(), 10.0 * a.sin())
+            })
+            .collect();
+        points.insert(3, Point2::new(0.0, 0.0));
+        points.insert(1, Point2::new(2.0, -1.0));
+        points.push(Point2::new(-1.5, 3.0));
+        points.insert(7, Point2::new(-3.0, -2.0));
+        points
+    }
+
+    #[test]
+    fn convex_hull_2d_returns_its_indices_counter_clockwise() {
+        let points = ring_with_interior();
+        let hull = convex_hull_2d(&points);
+
+        // The eight ring points are on the hull and the four interior ones are not
+        assert_eq!(hull.len(), 8, "hull indices {hull:?}");
+        let hull_points: Vec<Point2> = hull.iter().map(|i| points[*i]).collect();
+        for p in &hull_points {
+            assert_relative_eq!(p.coords.norm(), 10.0, epsilon = 1e-12);
+        }
+
+        // Walked in the order returned, the hull turns counter-clockwise
+        assert!(
+            shoelace(&hull_points) > 0.0,
+            "hull winds clockwise: {hull_points:?}"
+        );
+    }
+
+    #[test]
+    fn convex_hull_2d_winding_does_not_follow_the_input_order() {
+        // The hull's own winding is fixed, so reversing the input cannot reverse it. This is what
+        // lets `point_order_direction` recover an input's direction from the hull.
+        let mut points = ring_with_interior();
+        let forward: Vec<Point2> = convex_hull_2d(&points).iter().map(|i| points[*i]).collect();
+
+        points.reverse();
+        let reversed: Vec<Point2> = convex_hull_2d(&points).iter().map(|i| points[*i]).collect();
+
+        assert!(shoelace(&forward) > 0.0);
+        assert!(shoelace(&reversed) > 0.0);
+        assert_relative_eq!(shoelace(&forward), shoelace(&reversed), epsilon = 1e-9);
+    }
+
+    #[test]
+    fn point_order_direction_reads_the_hull_winding() {
+        // A convex ring, so the hull is every point and the two answers cannot come from anything
+        // but the order the hull is returned in
+        let ccw: Vec<Point2> = (0..12)
+            .map(|i| {
+                let a = i as f64 * PI / 6.0;
+                Point2::new(5.0 * a.cos(), 5.0 * a.sin())
+            })
+            .collect();
+        let cw: Vec<Point2> = ccw.iter().rev().copied().collect();
+
+        assert_eq!(point_order_direction(&ccw), AngleDir::Ccw);
+        assert_eq!(point_order_direction(&cw), AngleDir::Cw);
+
+        // And with points off the hull, which the index sum has to step over
+        let mixed = ring_with_interior();
+        assert_eq!(point_order_direction(&mixed), AngleDir::Ccw);
     }
 }

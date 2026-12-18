@@ -2056,6 +2056,47 @@ mod tests {
         Ok(())
     }
 
+    /// The 3D hull returns vertices and faces, and the winding of those faces is what decides
+    /// which way the resulting mesh's normals point. Nothing else in the hull's output would show
+    /// a change in that convention: an inside-out hull has the right shape and the wrong normals.
+    #[test]
+    fn convex_hull_faces_are_wound_outward() -> Result<()> {
+        let mesh = stanford_bun_4();
+        let hull = mesh.convex_hull(false)?;
+        assert!(!hull.faces().is_empty());
+
+        // A convex body's interior point sees every face from behind, so the winding normal of
+        // each face must point away from it
+        let inside = Point3::from(
+            hull.points().iter().map(|p| p.coords).sum::<Vector3>() / hull.points().len() as f64,
+        );
+
+        for (i, face) in hull.faces().iter().enumerate() {
+            let a = hull.points()[face[0] as usize];
+            let b = hull.points()[face[1] as usize];
+            let c = hull.points()[face[2] as usize];
+
+            let normal = (b - a).cross(&(c - a));
+            let outward = Point3::from((a.coords + b.coords + c.coords) / 3.0) - inside;
+            assert!(
+                normal.dot(&outward) > 0.0,
+                "face {i} of the hull is wound inward"
+            );
+        }
+
+        // The hull is built from the mesh's own points, and it encloses all of them
+        for p in mesh.points() {
+            let station = hull.surface_closest_to(p);
+            let outward = p - Point3::from(station.sp.point.coords);
+            assert!(
+                outward.dot(&station.sp.normal) < 1.0e-9,
+                "the hull does not enclose {p:?}"
+            );
+        }
+
+        Ok(())
+    }
+
     #[test]
     fn convex_hull_refuses_an_attributed_mesh_unless_the_loss_is_accepted() -> Result<()> {
         let mesh = labeled_box()?;

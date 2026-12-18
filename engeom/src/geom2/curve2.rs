@@ -1203,6 +1203,31 @@ pub mod tests {
         assert_eq!(again.points(), c.points());
     }
 
+    /// `from_points_ccw` decides which way a sequence runs from the winding of its convex hull,
+    /// so a hull returned the other way round reverses every curve built through it. The signed
+    /// area is what that would show up in.
+    #[test]
+    fn from_points_ccw_orients_either_input_order_counter_clockwise() {
+        // Not convex, so the hull leaves a vertex out and the direction has to be recovered from
+        // the indices of the ones it keeps
+        let ccw = sample_points(&[(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (1.0, 0.75), (0.0, 2.0)]);
+        let cw: Vec<Point2> = ccw.iter().rev().copied().collect();
+
+        let from_ccw = Curve2::from_points_ccw(&ccw, 1e-8, true).unwrap();
+        let from_cw = Curve2::from_points_ccw(&cw, 1e-8, true).unwrap();
+
+        assert!(from_ccw.signed_area().unwrap() > 0.0);
+        assert!(from_cw.signed_area().unwrap() > 0.0);
+        assert_relative_eq!(
+            from_ccw.signed_area().unwrap(),
+            from_cw.signed_area().unwrap(),
+            epsilon = 1e-12
+        );
+
+        // The one already counter-clockwise is left in the order it came in
+        assert_relative_eq!(from_ccw.vtx(1), ccw[1], epsilon = 1e-12);
+    }
+
     #[test]
     fn area_of_ccw_square_is_positive() {
         let c = curve2!(tol: 1e-6, closed: true; (0, 0), (1, 0), (1, 1), (0, 1)).unwrap();

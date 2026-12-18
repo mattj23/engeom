@@ -909,6 +909,80 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn split_keeps_every_original_vertex_and_adds_only_points_on_the_plane() -> Result<()> {
+        // What the two pieces are made of is the part of a split that a quiet change in the
+        // underlying implementation would disturb without changing the variant it reports
+        let mesh = Mesh3::create_box(1.0, 1.0, 1.0, false);
+        let plane = Plane3::new(Vector3::x_axis(), 0.1);
+
+        let SplitResult::Pair(negative, positive) = mesh.split(&plane, false)? else {
+            panic!("expected the mesh to split into two parts");
+        };
+
+        // Every point of either piece is either one of the original points or a new one on the
+        // cutting plane
+        for piece in [&negative, &positive] {
+            for p in piece.points() {
+                let on_plane = plane.distance_to_point(p) <= 1.0e-6;
+                let original = mesh.points().iter().any(|q| dist(p, q) <= 1.0e-12);
+                assert!(
+                    on_plane || original,
+                    "{p:?} is neither original nor on the cut"
+                );
+            }
+        }
+
+        // And every original point survives, in the piece its own side names
+        for p in mesh.points() {
+            let piece = if plane.point_is_positive(p) {
+                &positive
+            } else {
+                &negative
+            };
+            assert!(
+                piece.points().iter().any(|q| dist(p, q) <= 1.0e-12),
+                "{p:?} is in neither piece"
+            );
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn split_on_a_face_of_the_mesh_does_not_cut_it() -> Result<()> {
+        // A plane lying on a face touches the mesh without crossing it. The side it reports is a
+        // convention of the underlying implementation rather than a choice engeom makes, so this
+        // records it: both faces of a box come back whole, on the side the rest of the box is on.
+        let mesh = Mesh3::create_box(1.0, 1.0, 1.0, false);
+
+        match mesh.split(&Plane3::new(Vector3::x_axis(), 0.5), false)? {
+            SplitResult::Negative => {}
+            other => panic!(
+                "expected the whole mesh on the negative side, got {}",
+                split_name(&other)
+            ),
+        }
+
+        match mesh.split(&Plane3::new(Vector3::x_axis(), -0.5), false)? {
+            SplitResult::Positive => {}
+            other => panic!(
+                "expected the whole mesh on the positive side, got {}",
+                split_name(&other)
+            ),
+        }
+
+        Ok(())
+    }
+
+    fn split_name(result: &SplitResult<Mesh3>) -> &'static str {
+        match result {
+            SplitResult::Negative => "negative",
+            SplitResult::Positive => "positive",
+            SplitResult::Pair(..) => "a pair",
+        }
+    }
+
     fn manual_closest_point_on_triangle(a: Point3, b: Point3, c: Point3, p: Point3) -> Point3 {
         let ab = b - a;
         let ac = c - a;

@@ -295,12 +295,25 @@ on it:
 - `geom3/mesh.rs:852` calls the 3D `transformation::convex_hull` and builds a `Mesh3` from the
   vertices and faces it returns
 
-Nothing asserts the winding, nor that `convex_hull_idx`'s indices agree with the points
-`convex_hull` returns from the same input. The 3D call is the one with the most to lose, since it
-constructs a mesh whose face winding decides which way its normals point. Note that engeom's own
-`convex_hull_2d` (`geom2/hull.rs:27`), `Mesh3::convex_hull`, and `RasterMask::convex_hull` are
-separate functions and account for most apparent `convex_hull` hits in the tree; only the three
-sites above reach parry.
+Note that `RasterMask::convex_hull` is a separate function and accounts for most apparent
+`convex_hull` hits in the tree; only the three sites above reach parry, and `convex_hull_2d` is a
+direct wrapper around `convex_hull_idx` rather than an implementation of its own.
+
+Three consumers read the 2D winding rather than only the set of points. `point_order_direction`
+(`geom2/hull.rs:103`) and the copy of its logic inside `Curve2::from_points_ccw`
+(`geom2/curve2.rs:338`) both recover a sequence's direction by summing the signs of consecutive
+hull index differences, which inverts if the hull comes back the other way round, and
+`BallPivotStart::StartOnConvex` (`geom2/hull.rs:178`) rotates the first hull edge by a quarter turn
+to get a direction pointing out of the hull. `align3/mesh.rs:518` is the exception: it takes the
+mean of the hull's points, so its order does not matter there at all.
+
+Measured by reversing `convex_hull_2d`'s output and running the suite: before this branch, six
+tests failed, and only two of them were not about the hull at all,
+`airfoil2::geometry::side_orientation_ccw` and `..._cw`. So the 2D winding was guarded, but
+indirectly and at a distance from its cause. The 3D winding was not guarded at all: inverting the
+face order `Mesh3::convex_hull` builds its mesh from failed nothing in the suite, which is the
+inside-out hull this contract is about. It now fails `convex_hull_faces_are_wound_outward`, which
+checks each face's winding normal against the direction out of the hull's interior.
 
 ### 5. `SplitResult`
 
@@ -308,6 +321,14 @@ Publicly re-exported from `engeom/src/common.rs` and matched on in `geom3/mesh.r
 `geom2/curve2/partitioning.rs`, and `py-engeom/src/mesh.rs`. The changelog does not name it after
 0.12.1, but 0.28.0 and 0.30.2 both carry fixes to the mesh-plane intersection code behind it,
 including `TriMesh::intersection_with_local_plane` looping forever on degenerate adjacency.
+
+Only `Mesh3::split` is exposed to the behavior: `Curve2::partition_by` constructs its own
+`SplitResult` from its own crossing counts (`partitioning.rs:335-337`) and takes nothing but the
+type from parry. The three variants were already covered on a box; what was missing and is now
+tested is what the pieces are made of, that every original vertex survives into the piece its side
+names and every other point of either piece lies on the cutting plane, and the case of a plane
+lying on a face of the mesh, which comes back whole on the side the rest of the mesh is on rather
+than as a pair.
 
 ## How the tests are written
 
