@@ -1176,4 +1176,90 @@ mod tests {
             }
         }
     }
+
+    // --- `is_solid` ---------------------------------------------------------------------------
+    //
+    // Every projection query passes `is_solid` down as parry's `solid` argument, and five public
+    // constructors document it as deciding whether a point inside the mesh is treated as being at
+    // zero distance. It does nothing. These tests pin that, deliberately: the flag is a known
+    // defect, recorded in PARRY_MIGRATION.md, to be fixed after the migration rather than during
+    // the preparation for it. Until then the suite states what the library really does, so the
+    // migration is measured against the truth rather than against the documentation.
+    //
+    // The cause is not in engeom's own code. A `TriMesh` reports `is_inside` only when it carries
+    // parry's `ORIENTED` flag, which engeom never sets on any of its four construction paths, and
+    // even with the flag set the projection stays on the surface, so the query layer here would
+    // also have to read `is_inside` and return a zero distance itself. Both halves are missing.
+    // Setting the flag would also change what the queries mean on an open mesh, where the test is
+    // a local "behind the surface here" rather than containment, which is most of what engeom is
+    // given. That is the decision the fix has to make.
+
+    /// Every query in this module, run against the same mesh and point, as plain numbers.
+    fn query_results(mesh: &Mesh3, p: Point3) -> Vec<String> {
+        let surf = mesh.surface_closest_to(&p);
+        vec![
+            format!("{:?}", mesh.distance_closest_to(&p)),
+            format!("{:?}", mesh.point_closest_to(&p)),
+            format!("{:?}", mesh.face_closest_to(&p)),
+            format!("{} {:?} {:?}", surf.face_index, surf.sp.point, surf.bc),
+            format!(
+                "{:?}",
+                mesh.project_with_max_dist(&p, 0.1).map(|(prj, i, _)| (
+                    prj.point,
+                    prj.is_inside,
+                    i
+                ))
+            ),
+            format!(
+                "{:?}",
+                mesh.project_with_max_dist(&p, f64::MAX).map(|(prj, i, _)| (
+                    prj.point,
+                    prj.is_inside,
+                    i
+                ))
+            ),
+            format!(
+                "{:?}",
+                mesh.project_with_tol(&p, f64::MAX, 0.8, None)
+                    .map(|(prj, i, _)| (prj.point, prj.is_inside, i))
+            ),
+        ]
+    }
+
+    #[test]
+    fn is_solid_makes_no_difference_to_any_query() {
+        // A point well inside a closed mesh is the case the flag is documented to change
+        let inside = Point3::new(0.1, -0.2, 0.3);
+        let outside = Point3::new(3.0, 0.0, 0.0);
+
+        for point in [inside, outside] {
+            let hollow = query_results(&Mesh3::create_box(2.0, 2.0, 2.0, false), point);
+            let solid = query_results(&Mesh3::create_box(2.0, 2.0, 2.0, true), point);
+            assert_eq!(hollow, solid, "is_solid changed a query at {point:?}");
+        }
+    }
+
+    #[test]
+    fn a_point_inside_a_solid_mesh_is_reported_at_its_distance_to_the_wall() {
+        // What a solid mesh does instead of the documented behavior. The box is 2 units across,
+        // so the point is 0.7 from the +z wall, and that is what comes back rather than zero.
+        let mesh = Mesh3::create_box(2.0, 2.0, 2.0, true);
+        assert!(mesh.is_solid());
+
+        let inside = Point3::new(0.1, -0.2, 0.3);
+        assert_relative_eq!(mesh.distance_closest_to(&inside), 0.7, epsilon = 1.0e-12);
+        assert_relative_eq!(
+            mesh.point_closest_to(&inside),
+            Point3::new(0.1, -0.2, 1.0),
+            epsilon = 1.0e-12
+        );
+
+        // And the projection does not claim the point is inside, on a mesh that encloses it
+        let (prj, _, _) = mesh.project_with_max_dist(&inside, f64::MAX).unwrap();
+        assert!(!prj.is_inside);
+
+        // A search shorter than the wall distance finds nothing, where a solid mesh that honored
+        // the flag would report the point itself at zero distance
+        assert!(mesh.project_with_max_dist(&inside, 0.1).is_none());
+    }
 }

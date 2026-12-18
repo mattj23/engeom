@@ -277,13 +277,70 @@ edges have deliberately different lengths so an index, a fraction and a length c
 and by `at_closest_to_point_agrees_with_at_length_around_a_closed_curve`, which round-trips stations
 through `at_length` at points chosen to stay off the vertices.
 
-### 3. `is_solid`
+### 3. `is_solid`, which does nothing
 
 Threaded into every `project_local_point_and_get_location` call in `geom3/mesh/queries.rs` (lines
 33, 76, 130, 142, 167, 191) and never tested as a behavior. Parry documents it as controlling
 whether a point inside a closed shape projects to itself or to the surface, and it sets
 `PointProjection::is_inside`. 0.30.2 fixed "point projection on degenerate triangles reporting the
 point as inside," which is evidence this area moves.
+
+**Measured: the flag changes nothing.** On a 2x2x2 box, a point at `(0.1, -0.2, 0.3)` gives
+identical answers from `distance_closest_to` (0.7), `point_closest_to`, `face_closest_to`,
+`surface_closest_to`, `project_with_max_dist` and `project_with_tol` whether or not the mesh was
+built solid, and the projection reports `is_inside: false` either way. Parry's own
+`contains_local_point` returns false at the center of that box.
+
+Two independent reasons, both of which have to be fixed for the documented behavior to appear:
+
+1. A `TriMesh` sets `is_inside` only inside `if let Some(..) = self.pseudo_normals_if_oriented()`,
+   which needs `TriMeshFlags::ORIENTED`. Engeom never sets it. Note that only
+   `Mesh3::new_with_options` builds its shape through `TriMesh::with_flags` at all; `Mesh3::new`,
+   `from_trimesh` and `from_data` call `TriMesh::new`, and `from_data` is the path every file
+   loader and every `create_*` primitive takes. A fix has to cover all four.
+2. Even with the flag set, parry leaves the projection on the surface and only sets `is_inside`.
+   The caller is expected to interpret it. `distance_closest_to` computes
+   `dist(&point, &projection.point)` and never reads it, so the query layer here needs its own
+   change too.
+
+The second reason is why the fix is not a one-line flag. The third consideration is what the flag
+would then *mean*. `ORIENTED` is an unvalidated assertion: parry computes pseudo-normals and checks
+nothing, and the inside test is `(point - projection).dot(pseudo_normal) <= 0.0`, which asks
+whether the point is behind the surface *locally*. On a closed, outward-wound mesh that is
+containment. Measured on meshes that are not, with the flag set:
+
+| mesh | query point | `is_inside` |
+|---|---|---|
+| box, +z wall removed | center | true |
+| box, +z wall removed | `(0, 0, 1.1)`, outside, above the hole | true |
+| box, +z wall removed | `(3, 0, 0)`, far outside | false |
+| one flat square | 0.5 above it | false |
+| one flat square | 0.5 below it | true |
+| box, winding inverted | center | false |
+| box, winding inverted | `(3, 0, 0)` | true |
+
+So on an open mesh it is a half-space test, and a point outside an opening reads as inside. Most of
+what engeom is given is scan data, which is open. Deciding what `is_solid` promises on such a mesh
+is the substance of the fix, not the flag.
+
+**Nothing here changes in parry 0.31.1.** Checked against the source rather than the changelog,
+which does not mention it: `compute_pseudo_normals` differs only in glam syntax, including the
+`edges_multiplicity` count that both versions compute and never read, so a boundary edge with one
+incident face is still treated like any other; the inside test and its `pseudo_normals_if_oriented`
+guard are unchanged; the projection point is still left on the surface; and
+`TriMesh::contains_local_point` is identical apart from its signature. Waiting for a newer parry
+does not fix this, and migrating does not disturb it.
+
+**Decided: pin the current behavior, fix after the migration.** The suite states what the library
+really does, so the migration is measured against the truth rather than against the documentation.
+`is_solid_makes_no_difference_to_any_query` compares every query under both settings, and
+`a_point_inside_a_solid_mesh_is_reported_at_its_distance_to_the_wall` states what happens instead.
+When the fix lands, both tests are expected to change, which is the point of them.
+
+Unrelated but adjacent: parry 0.29.0 gave 2D polylines their own `ORIENTED` flag, and
+`Polyline::contains_local_point` now uses the same pseudo-normal test when it is set. `Curve2` is
+built on `Polyline`, so a real containment test becomes available in 2D after the migration where
+there is none today.
 
 ### 4. Convex hull winding
 
@@ -329,6 +386,27 @@ tested is what the pieces are made of, that every original vertex survives into 
 names and every other point of either piece lies on the cutting plane, and the case of a plane
 lying on a face of the mesh, which comes back whole on the side the rest of the mesh is on rather
 than as a pair.
+
+### 6. A non-finite query point stops panicking
+
+Not in the original inventory; found while reading 0.31.1's source for contract 3. In 0.25.1,
+`TriMesh::project_local_point_and_get_location` ends in `.unwrap()`. In 0.31.1 it is
+
+```rust
+.unwrap_or((
+    PointProjection::new(false, point),
+    (0, TrianglePointLocation::OnVertex(0)),
+))
+```
+
+with the comment that there is no candidate when the point or the shape is not finite. So a `NaN`
+or infinite point passed to `distance_closest_to`, `face_closest_to`, `point_closest_to` or
+`surface_closest_to` panics today and would silently come back as a projection onto face 0 after
+the migration. `Polyline` and `Compound` gained the same fallback.
+
+Which behavior engeom wants is a real decision: a panic on a `NaN` coordinate is a loud bug report
+from a caller's bad data, and a silent projection onto face 0 is not. Pin the panic now so the
+change is caught, and decide then.
 
 ## How the tests are written
 
