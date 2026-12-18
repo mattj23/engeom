@@ -226,4 +226,61 @@ mod tests {
         assert_relative_eq!(intersections[0], 0.0, epsilon = 1e-6);
         assert_relative_eq!(intersections[1], 1.0, epsilon = 1e-6);
     }
+
+    // --- Where a projection lands on the curve ---------------------------------------------
+    //
+    // `at_closest_to_point` reads a station's edge index and its fraction along that edge
+    // positionally out of what the underlying library returns, and the fraction decides
+    // `length_along` and everything built on it. These tests state the convention in engeom's
+    // own terms: the index is the vertex the station follows, and the fraction is measured
+    // forward from that vertex.
+
+    /// An open curve whose two edges have different lengths, so that an index, a fraction, and a
+    /// length along the curve cannot be mistaken for one another.
+    fn uneven_corner() -> Curve2 {
+        let points = [
+            Point2::new(0.0, 0.0),
+            Point2::new(4.0, 0.0),
+            Point2::new(4.0, 1.0),
+        ];
+        Curve2::from_points(&points, 1e-8, false).unwrap()
+    }
+
+    #[test]
+    fn at_closest_to_point_measures_its_fraction_from_the_preceding_vertex() {
+        let curve = uneven_corner();
+
+        // A quarter of the way along the long edge. Measured from the far end instead, the
+        // fraction would be 0.75 and the length along the curve 3.0.
+        let station = curve.at_closest_to_point(&Point2::new(1.0, 0.5));
+        assert_eq!(station.index(), 0);
+        assert_relative_eq!(station.fraction(), 0.25, epsilon = 1e-12);
+        assert_relative_eq!(station.length_along(), 1.0, epsilon = 1e-12);
+        assert_relative_eq!(station.point(), Point2::new(1.0, 0.0), epsilon = 1e-12);
+
+        // Three quarters along the short edge, which starts 4.0 into the curve
+        let station = curve.at_closest_to_point(&Point2::new(4.5, 0.75));
+        assert_eq!(station.index(), 1);
+        assert_relative_eq!(station.fraction(), 0.75, epsilon = 1e-12);
+        assert_relative_eq!(station.length_along(), 4.75, epsilon = 1e-12);
+        assert_relative_eq!(station.point(), Point2::new(4.0, 0.75), epsilon = 1e-12);
+    }
+
+    #[test]
+    fn at_closest_to_point_agrees_with_at_length_around_a_closed_curve() {
+        let curve = Curve2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
+
+        // Offset by half a step to stay off the vertices, where a station can be reported either
+        // at the end of one edge or the start of the next and both are correct
+        for i in 0..40 {
+            let length = curve.length() * (i as f64 + 0.5) / 40.0;
+            let expected = curve.at_length(length).unwrap();
+
+            let station = curve.at_closest_to_point(&expected.point());
+            assert_relative_eq!(station.length_along(), length, epsilon = 1e-9);
+            assert_relative_eq!(station.point(), expected.point(), epsilon = 1e-9);
+            assert_eq!(station.index(), expected.index());
+            assert_relative_eq!(station.fraction(), expected.fraction(), epsilon = 1e-9);
+        }
+    }
 }

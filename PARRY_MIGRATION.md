@@ -263,6 +263,20 @@ On a triangle mesh it returns `(tri_id, TrianglePointLocation)`, and we take
 The changelog never mentions `SegmentPointLocation`, `TrianglePointLocation`, or
 `barycentric_coordinates`, which means the migration gets no warning from it either way.
 
+The two halves were not equally exposed. On the mesh side the convention was already covered
+without reaching into parry: `surface_closest_to_matches_brute_force_on_bunny` feeds the
+barycentric coordinates it reports back through `Mesh3::at_barycentric`, which uses engeom's own
+`barycentric_point`, and asserts the same point comes out, so a reordering of the coordinates fails
+there. `at_barycentric_matches_face_vertices_and_center` pins `[u, v, w]` against `a, b, c`
+directly; its one reach into parry, for the expected face normal, is now a cross product over
+`points()` instead, which also pins engeom's winding convention to the normal it expects.
+
+The curve side had nothing. `Curve2::at_closest_to_point` and `Curve3::at_closest_to_point` are now
+covered by `at_closest_to_point_measures_its_fraction_from_the_preceding_vertex`, on a curve whose
+edges have deliberately different lengths so an index, a fraction and a length cannot be confused,
+and by `at_closest_to_point_agrees_with_at_length_around_a_closed_curve`, which round-trips stations
+through `at_length` at points chosen to stay off the vertices.
+
 ### 3. `is_solid`
 
 Threaded into every `project_local_point_and_get_location` call in `geom3/mesh/queries.rs` (lines

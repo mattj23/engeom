@@ -782,7 +782,9 @@ mod tests {
             let b = mesh.points()[face[1] as usize];
             let c = mesh.points()[face[2] as usize];
 
-            let expected_normal = mesh.tri_mesh().triangle(face_id).normal().unwrap();
+            // A face's normal follows from its winding, which is engeom's own convention, so
+            // compute it here rather than asking the shape for it
+            let expected_normal = UnitVec3::new_normalize((b - a).cross(&(c - a)));
 
             let vertex_cases = [
                 ([1.0, 0.0, 0.0], a),
