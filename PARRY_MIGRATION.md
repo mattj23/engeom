@@ -669,3 +669,120 @@ that is as likely to be noise as anything else.
 Getting a real number needs a quiet machine and interleaved before-and-after runs rather than two
 passes separated in time. Worth doing before anyone claims the shim is free; not worth blocking the
 migration on.
+
+## What else 0.31 is carrying: a survey of the parts engeom does not use
+
+Taken after increment 4, against the unpacked 0.31.1 sources in both dimensions rather than the
+changelog, and asking one question: now that the version is current, which parts of `engeom` could
+parry do instead? For reference, what the crate imports today is a narrow slice. `TriMesh`,
+`Polyline`, `ConvexPolygon`, `Triangle`, the point and ray query traits, `intersection_test`,
+`closest_points`, `SplitResult`, `convex_hull` and the `Bvh` traversal, and nothing else.
+
+### Six things parry could replace, worst value last
+
+**`query::distance` for `Curve2::distance_to_other`** (`geom2/curve2/queries.rs:140`). That call
+goes through `closest_points` with a margin of `f64::MAX` and matches three arms, answering
+`f64::MAX` on `Disjoint`. 0.31 has `query::distance`, which answers
+`ShapeDistance { distance, subshape1, subshape2 }`: one number, no sentinel, and the two segments
+the distance was measured between. This dissolves contract 7 and the `f64::MAX` arm instead of
+deciding them, which makes it the cheapest thing on the increment 5 list.
+
+**`RayCullingMode` for the camera's backface handling** (`sensors/camera/view_buffer.rs:435`). New
+in 0.31: `TriMesh::cast_ray_with_culling(pose, ray, max_t, IgnoreBackfaces | IgnoreFrontfaces)`,
+which skips the unwanted side inside the BVH traversal rather than filtering the result afterward.
+`ViewBuffer::face_mask_usable(.., allow_backface: false)` records whatever the nearest hit was and
+then drops the pixel if it was a back face, so a front face standing behind it is never seen.
+Culling would return that front face instead. That is a change in what the query means rather than
+an optimization, so it is a decision and not a cleanup, but it is the first release in which parry
+has offered the choice at all. `sensors/laser_profile.rs` is in the same position.
+
+**2D containment, where engeom has none.** Nothing in the crate answers whether a point is inside a
+closed `Curve2`: `CurvePartitioner2::is_pos` is implemented for `Aabb2`, `Line2` and `Circle2` only.
+0.31 offers three paths. `PolylineFlags::ORIENTED` plus `contains_local_point` is pseudo-normal
+based and runs through the BVH, needing closed and consistently oriented input.
+`project_local_point_assuming_solid_interior_ccw` assumes a counter-clockwise closed loop, which
+`Curve2::from_points_ccw` already arranges. `utils::point_in_poly2d` is a linear crossing test with
+no preconditions at all. `Curve2` already owns a `Polyline`, so the first path is a change to its
+constructor. The recommendation, when increment 5 reaches this: the `ORIENTED` flag, with
+`point_in_poly2d` as the fallback for a curve that fails its preconditions.
+
+**`ShapeIntersection`'s subshapes for `MeshCollisionSet`** (`geom3/mesh/collisions.rs`). The bump
+already forced reading `.intersecting` off that struct. It also carries `subshape1` and
+`subshape2`, so a collision could report the two triangles that touched rather than only the pair
+of mesh ids. Separately, `Bvh::from_leaves` is now usable as a standalone broad phase over the
+all-pairs loop in `check_all`, and 0.31 added BVH-against-BVH traversal for pair finding. The sets
+this type is built for are small, so that second part wants a measurement before it wants code.
+
+**`TriMesh::update_vertices` for `Mesh3::offset_points_copy`** (`geom3/mesh.rs:880`). That method
+goes through `Mesh3::new`, which copies the face buffer and rebuilds the BVH for an operation that
+only moves vertices. `update_vertices` refits the tree in place and recomputes the pseudo-normals.
+`transform_in_place` already takes the equivalent path through `transform_vertices`, so this is the
+one vertex-moving method on `Mesh3` that does not.
+
+**The reason `section.rs` exists is now stale.** Its module doc says it avoids parry's own
+implementation "because that implementation can become stuck in an infinite loop under certain
+conditions." Diffed against 0.25.1, the loop in `intersection_with_local_plane` gained an explicit
+guard that breaks the walk when it reaches an already-visited index. `section.rs` should stay: it
+produces a per-face `TriIntr` record, chained `CurveGroup3` output and a `PlanarMap`, where parry
+answers with a bare `Polyline`. But the justification in the doc is no longer true and should be
+rewritten as the capability argument it actually is.
+
+### Capabilities parry has that engeom lacks
+
+These displace nothing. They are recorded because the survey is also an inventory of what the
+dependency is now carrying for free.
+
+- **`MassProperties::from_trimesh`**: volume, center of mass and inertia tensor. The crate computes
+  no mesh volume at all today; the only `volume()` methods are the analytic ones on `Cone3` and
+  `Cylinder3`.
+- **`intersect_meshes`**: mesh booleans, requiring `ORIENTED | HALF_EDGE_TOPOLOGY` and
+  non-self-intersecting input. Note that `half_edge3/difference.rs` is a brute-force, test-only
+  difference *metric* and not an operation, so nothing there is displaced either.
+- **`polygons_intersection`**: boolean intersection of non-convex 2D polygons, reporting a
+  `PolylinePointLocation` per vertex. The crate has no 2D boolean machinery.
+- **`volume_mesh` and `MeshEnclosure`**: tetrahedral fill of a closed boundary, plus a `Crust` mode
+  that covers the surface of an open and unoriented mesh. Simulation-facing, but `Crust` is a
+  notable way to give an open scan mesh a defined interior.
+- **`transformation::voxelization` with `FillMode::FloodFill { detect_cavities }`, and the `Voxels`
+  shape** with its own point and ray queries. Worth holding on to for contract 3: a voxel fill can
+  answer inside and outside for an open mesh, which pseudo-normals cannot.
+- **`HeightField2/3`**: point and ray queries straight against a grid, with O(1) cell lookup instead
+  of a BVH descent. `ScalarRaster::build_depth_mesh` is an export path with no internal consumers,
+  so this only matters if querying a raster directly becomes a use case.
+- Present and unused: `cast_shapes` (shape sweeps), `hertel_mehlhorn` 2D convex decomposition,
+  `vhacd`, `TriMeshConnectedComponents`, and `TriMeshFlags::FIX_INTERNAL_EDGES_TWO_SIDED`.
+
+One caveat covering `intersect_meshes` and `volume_mesh`: both sit behind parry's `spade` feature
+and use hash containers internally. Stages A and B were spent making this crate's own iteration
+deterministic, so whether these are deterministic is a question to settle before anything in the
+library depends on them.
+
+### Where engeom's own implementation stays, and why
+
+Each of these looked like duplication and is not. Recorded so the next survey does not re-derive it.
+
+- **`utils::obb`** is a PCA plus an extent sweep, and documents itself as not the smallest enclosing
+  box. `SvdBasis` already provides the PCA part, with weights, rank and a tolerance.
+- **`point_cloud_bounding_sphere`** is the centroid plus the maximum radius from it.
+  `common/min_ball.rs` is exact Welzl with a final pass that guarantees containment. Taking parry's
+  would be a regression against the accuracy-first priority order in `CLAUDE.md`.
+- **The `TriMeshFlags` cleanup flags** (`MERGE_DUPLICATE_VERTICES`, `DELETE_DEGENERATE_TRIANGLES`,
+  `DELETE_BAD_TOPOLOGY_TRIANGLES`) delete silently. `half_edge3/repair.rs` runs six ordered passes
+  and records every change into a `RepairReport`, on the stated grounds that a metrology library
+  which quietly deletes measured faces is worse than one which refuses to load them. The two are
+  not interchangeable.
+- **`TriMeshConnectedComponents`** has no mask, no per-patch statistics and no boundary loops,
+  against `MeshNav` plus `PatchLabels`.
+- **`Triangle::barycentric_coordinates`** is 3D only and returns an `Option`, against the
+  dimension-generic family in `common/barycentric.rs`.
+- **`utils::{median, center, cov}` and `SymmetricEigen2/3`**: nalgebra supplies all of these
+  directly now that it is a direct dependency.
+- **`Bvh` against `common/kd_tree.rs`**: parry's tree is over AABBs and kiddo's is over points.
+  Different problem.
+
+### What this adds to increment 5
+
+Three items are small and self-contained: `query::distance`, the `section.rs` doc correction, and
+the `offset_points_copy` refit. 2D containment is increment 5 as already planned, now with a
+recommended path through it. Ray culling is the only item that changes what a query means, so it
+wants a decision before it wants code.
