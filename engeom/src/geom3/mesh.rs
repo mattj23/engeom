@@ -880,14 +880,25 @@ impl Mesh3 {
     pub fn offset_points_copy(&self, offset: f64) -> Result<Self> {
         let normals = self.compute_point_normals()?;
 
-        let updated = self
-            .points()
-            .iter()
-            .zip(normals.iter())
-            .map(|(v, n)| v + offset * n.into_inner())
-            .collect();
+        // The faces do not move, so the bounding volume hierarchy is refitted onto the displaced
+        // vertices rather than rebuilt from them. The refit keeps the tree structure chosen for the
+        // original positions, so it is cheaper to build and, for a large enough offset, looser.
+        //
+        // Measured on the engine blade sample (43586 faces, extents 70 by 46 by 127 mm), best of
+        // five interleaved runs, against the rebuild this replaced: construction 19 ms against
+        // 37 ms at every offset tried, and 64000 projections afterwards within 4% of the rebuilt
+        // tree at offsets up to 2 mm, 10% slower at 3 mm and 26% slower at 5 mm. So the refit is
+        // free below roughly 2% of the smallest extent and is paid for by the queries above it:
+        // at the 5 mm end the 18 ms saved is gone after about 21000 projections. The common case
+        // is a shell thin against the part, which is the case it is faster in.
+        let mut shape = self.shape.clone();
+        shape.update_vertices(|vertices| {
+            for (v, n) in vertices.iter_mut().zip(normals.iter()) {
+                *v += (offset * n.into_inner()).to_parry();
+            }
+        });
 
-        Ok(Self::new(updated, self.faces().to_vec(), self.is_solid))
+        Ok(Self::from_trimesh(shape, self.is_solid))
     }
 
     /// Reverse the winding order of every face, turning the surface inside out.

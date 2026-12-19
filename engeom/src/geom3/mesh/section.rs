@@ -1,6 +1,13 @@
-//! Tools for computing a planar section through a mesh. This module does not use the built-in
-//! parry3d implementation because that implementation can become stuck in an infinite loop under
-//! certain conditions.
+//! Tools for computing a planar section through a mesh.
+//!
+//! This module does not use the built-in parry3d implementation. The original reason was that
+//! parry's chaining traversal could get stuck in an infinite loop, which is no longer true: some
+//! release between 0.25.1 and 0.31.1 added a guard that stops the walk when it reaches a vertex it
+//! has already visited. What remains is a difference in what the two produce. parry answers with a
+//! bare `Polyline`, where this module answers with the per-face record of the cut, curves chained
+//! into loops and open strands, and the [`PlanarMap`] that carries results between the world and
+//! the plane's own 2D coordinates. Those are what the rest of the library reads, so the section
+//! stays here.
 //!
 //! The work is split into two crate-visible stages so that other mesh algorithms can use the raw
 //! cut without paying for the curves: [`Mesh3::section_segments`] produces one [`TriIntr`] per
