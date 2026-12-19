@@ -1,6 +1,6 @@
 use crate::geom3::Iso3;
 use crate::mesh::Mesh3;
-use engeom::common::ToParry;
+use engeom::common::{FromParry, ToParry};
 use engeom::geom3::Ray3;
 use numpy::ndarray::ArrayD;
 use numpy::{IntoPyArray, PyArrayDyn, PyReadonlyArrayDyn};
@@ -65,20 +65,21 @@ impl RayBundle3 {
     ) -> PyResult<Bound<'py, PyArrayDyn<f64>>> {
         let mut result = Vec::new();
         let iso = if let Some(mesh_iso) = mesh_iso {
-            mesh_iso.get_inner()
+            *mesh_iso.get_inner()
         } else {
-            &engeom::Iso3::identity()
-        };
+            engeom::Iso3::identity()
+        }
+        .to_parry();
 
         if let Some(angle_limit) = angle {
             for ray in self.inner.iter() {
                 if let Some(ri) = mesh.get_inner().tri_mesh().cast_ray_and_get_normal(
-                    iso,
+                    &iso,
                     &ray.to_parry(),
                     f64::MAX,
                     false,
                 ) {
-                    let n = ri.normal * -1.0;
+                    let n = engeom::Vector3::from_parry(ri.normal) * -1.0;
                     if ray.dir.angle(&n) < angle_limit {
                         let t = ri.time_of_impact;
                         result.push(ray.point_at(t))
@@ -90,7 +91,7 @@ impl RayBundle3 {
                 if let Some(t) =
                     mesh.get_inner()
                         .tri_mesh()
-                        .cast_ray(iso, &ray.to_parry(), f64::MAX, false)
+                        .cast_ray(&iso, &ray.to_parry(), f64::MAX, false)
                 {
                     result.push(ray.point_at(t))
                 }

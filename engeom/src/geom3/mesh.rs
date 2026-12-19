@@ -25,7 +25,11 @@ mod transverse;
 mod view;
 pub mod voxelize;
 
-use crate::common::ToEngeom;
+use crate::common::FromParry;
+use crate::common::ToParry;
+use crate::common::parry_conv::{
+    point_vec3_from_parry, point_vec3_to_parry, points3_from_parry, points3_to_parry,
+};
 use crate::common::{IndexMask, PCoords};
 use crate::geom3::Aabb3;
 use crate::geom3::attributes3::{FaceAttrSet3, PointAttrSet3};
@@ -150,7 +154,7 @@ pub struct Mesh3 {
 impl Mesh3 {
     /// Get a reference to the AABB of the underlying mesh in the local coordinate system.
     pub fn aabb(&self) -> Aabb3 {
-        self.shape.local_aabb().to_engeom()
+        Aabb3::from_parry(self.shape.local_aabb())
     }
 
     /// Gets a reference to the underlying `TriMesh` object to provide direct access to
@@ -168,7 +172,7 @@ impl Mesh3 {
 
     /// Get a reference to the points of the mesh.
     pub fn points(&self) -> &[Point3] {
-        self.shape.vertices()
+        points3_from_parry(self.shape.vertices())
     }
 
     /// Get a reference to the face indices of the mesh.
@@ -178,12 +182,12 @@ impl Mesh3 {
 
     /// Get the number of points in the mesh.
     pub fn point_count(&self) -> usize {
-        self.shape.vertices().len()
+        self.points().len()
     }
 
     /// Get the number of faces in the mesh.
     pub fn face_count(&self) -> usize {
-        self.shape.indices().len()
+        self.faces().len()
     }
 }
 
@@ -460,7 +464,8 @@ impl Mesh3 {
     }
 
     pub fn new(vertices: Vec<Point3>, triangles: Vec<[u32; 3]>, is_solid: bool) -> Self {
-        let shape = TriMesh::new(vertices, triangles).expect("Failed to create TriMesh");
+        let shape = TriMesh::new(point_vec3_to_parry(vertices), triangles)
+            .expect("Failed to create TriMesh");
         Self {
             shape,
             point_attrs: PointAttrSet3::empty(),
@@ -669,7 +674,7 @@ impl Mesh3 {
             );
         }
 
-        let shape = TriMesh::new(points, faces)?;
+        let shape = TriMesh::new(point_vec3_to_parry(points), faces)?;
         Ok(Self {
             shape,
             point_attrs,
@@ -734,7 +739,7 @@ impl Mesh3 {
     /// Any stored point normals and `Vector` attributes are rotated with the geometry. Because
     /// those hold directions rather than positions, only the rotation component has any effect.
     pub fn transform_in_place(&mut self, transform: &Iso3) {
-        self.shape.transform_vertices(transform);
+        self.shape.transform_vertices(&transform.to_parry());
         self.point_attrs.transform_in_place(transform);
         self.face_attrs.transform_in_place(transform);
     }
@@ -850,8 +855,8 @@ impl Mesh3 {
     pub fn convex_hull(&self, allow_attribute_loss: bool) -> Result<Self> {
         self.check_attribute_loss("a convex hull", allow_attribute_loss)?;
 
-        let (vertices, faces) = transformation::convex_hull(self.shape.vertices());
-        Ok(Self::new(vertices, faces, true))
+        let (vertices, faces) = transformation::convex_hull(points3_to_parry(self.points()));
+        Ok(Self::new(point_vec3_from_parry(vertices), faces, true))
     }
 
     /// Append another mesh onto the end of this one.
@@ -1250,9 +1255,9 @@ impl Mesh3 {
 mod tests {
     use super::*;
     use crate::Plane3;
+    use crate::common::SplitResult;
     use crate::tests::stanford_bun_4;
     use approx::assert_relative_eq;
-    use parry3d_f64::query::SplitResult;
     use std::f64::consts::FRAC_PI_2;
 
     /// `load_tcmesh` takes the `is_solid` flag from the caller, overriding whatever the file

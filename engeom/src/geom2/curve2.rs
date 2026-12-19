@@ -1,4 +1,5 @@
-use crate::common::ToEngeom;
+use crate::common::FromParry;
+use crate::common::parry_conv::{point_vec2_to_parry, points2_from_parry, points2_to_parry};
 use crate::common::{Intersection, PCoords, dist, ramer_douglas_peucker, transform_points};
 use crate::errors::InvalidGeometry;
 use crate::geom2::Aabb2;
@@ -262,17 +263,17 @@ pub struct Curve2 {
 impl Curve2 {
     /// Returns a slice of all vertex positions in the curve, in order.
     pub fn points(&self) -> &[Point2] {
-        self.shape.vertices()
+        points2_from_parry(self.shape.vertices())
     }
 
     /// Clones the vertex at the given index.
     pub fn vtx(&self, i: usize) -> Point2 {
-        self.shape.vertices()[i]
+        self.points()[i]
     }
 
     /// Returns the axis-aligned bounding box enclosing all curve vertices.
     pub fn aabb(&self) -> Aabb2 {
-        self.shape.local_aabb().to_engeom()
+        Aabb2::from_parry(self.shape.local_aabb())
     }
 
     /// Builds a Curve2 from a sequence of points. The points will be de-duplicated within the
@@ -298,8 +299,8 @@ impl Curve2 {
         // Because we will not actually pass indices into the polyline creation method we can
         // trust that the edges will match the vertex indices.  There will be one less edge than
         // there is vertices, and each edge i will join vertex i with vertex i+1
-        let line = Polyline::new(pts, None);
-        let v = line.vertices();
+        let line = Polyline::new(point_vec2_to_parry(pts), None);
+        let v = points2_from_parry(line.vertices());
 
         let mut lengths: Vec<f64> = vec![0.0];
         for i in 0..v.len() - 1 {
@@ -414,7 +415,7 @@ impl Curve2 {
 
     /// Returns the number of vertices in the curve.
     pub fn count(&self) -> usize {
-        self.shape.vertices().len()
+        self.points().len()
     }
 
     /// Returns the cumulative arc lengths at each vertex. The first value is always `0.0`
@@ -435,7 +436,7 @@ impl Curve2 {
     }
 
     fn dir_of_vertex(&self, index: usize) -> UnitVec2 {
-        let v = self.shape.vertices();
+        let v = self.points();
         let is_first = index == 0;
         let is_last = index == v.len() - 1;
 
@@ -457,7 +458,7 @@ impl Curve2 {
     }
 
     fn at_vertex(&self, index: usize) -> CurveStation2<'_> {
-        let v = self.shape.vertices();
+        let v = self.points();
         let (i, f) = if index == v.len() - 1 {
             (index - 1, 1.0)
         } else {
@@ -474,7 +475,7 @@ impl Curve2 {
 
     /// Returns a `CurveStation2` positioned at the last vertex of the curve.
     pub fn at_back(&self) -> CurveStation2<'_> {
-        self.at_vertex(self.shape.vertices().len() - 1)
+        self.at_vertex(self.count() - 1)
     }
 
     /// Returns a `CurveStation2` at the given arc length along the curve.  Returns `None`
@@ -626,12 +627,12 @@ impl Curve2 {
 
     /// Create a convex polygon from the convex hull of the curve's vertices.
     pub fn make_hull(&self) -> Option<ConvexPolygon> {
-        ConvexPolygon::from_convex_hull(self.shape.vertices())
+        ConvexPolygon::from_convex_hull(points2_to_parry(self.points()))
     }
 
     /// Clone the points of the curve into a new vector
     pub fn clone_points(&self) -> Vec<Point2> {
-        self.shape.vertices().to_vec()
+        self.points().to_vec()
     }
 
     /// Create a new curve which is the result of extending this curve with another curve. The
@@ -670,7 +671,7 @@ impl Curve2 {
     ///
     /// returns: Curve2
     pub fn simplify(&self, tol: f64) -> Self {
-        let new_points = ramer_douglas_peucker(self.shape.vertices(), tol);
+        let new_points = ramer_douglas_peucker(self.points(), tol);
         Curve2::from_points(&new_points, self.tol, self.is_closed).unwrap()
     }
 
@@ -718,7 +719,7 @@ impl Curve2 {
     ///
     /// ```
     pub fn new_transformed_by(&self, transform: &Iso2) -> Self {
-        let points = transform_points(self.shape.vertices(), transform);
+        let points = transform_points(self.points(), transform);
         Curve2::from_points(&points, self.tol, self.is_closed).unwrap()
     }
 

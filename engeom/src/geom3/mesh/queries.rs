@@ -1,16 +1,14 @@
 //! Distance queries and measurements on meshes
 
 use super::{Mesh3, MeshSurfPoint};
-use crate::common::ToParry;
 use crate::common::barycentric::barycentric_point;
 use crate::common::points::dist;
+use crate::common::{FromParry, SplitResult, ToParry};
 use crate::common::{IndexMask, PCoords};
 use crate::geom3::Ray3;
 use crate::{Iso3, Plane3, Point3, Result, SurfacePoint3, UnitVec3};
 use parry3d_f64::partitioning::BvhNode;
-use parry3d_f64::query::{
-    PointProjection, PointQuery, PointQueryWithLocation, RayCast, SplitResult,
-};
+use parry3d_f64::query::{PointProjection, PointQuery, PointQueryWithLocation, RayCast};
 use parry3d_f64::shape::FeatureId;
 use parry3d_f64::shape::TrianglePointLocation;
 use rayon::prelude::*;
@@ -32,9 +30,9 @@ impl Mesh3 {
         let point = Point3::from(point.coords());
         let result = self
             .shape
-            .project_local_point_and_get_location(&point, self.is_solid);
+            .project_local_point_and_get_location(&point.to_parry(), self.is_solid);
         let (projection, _) = result;
-        dist(&point, &projection.point)
+        dist(&point, &Point3::from_parry(projection.point))
     }
 
     /// Get the point and normal of a position on the mesh given a face ID and the barycentric
@@ -54,8 +52,13 @@ impl Mesh3 {
         }
 
         let face = self.shape.triangle(face_id);
-        let at = barycentric_point(&face.a, &face.b, &face.c, bc);
-        let normal = face.normal().ok_or("No face normal found")?;
+        let at = barycentric_point(
+            &Point3::from_parry(face.a),
+            &Point3::from_parry(face.b),
+            &Point3::from_parry(face.c),
+            bc,
+        );
+        let normal = UnitVec3::from_parry(face.normal().ok_or("No face normal found")?);
         let sp = SurfacePoint3::new(at, normal);
         Ok(MeshSurfPoint {
             face_index: face_id,
@@ -75,7 +78,7 @@ impl Mesh3 {
         let point = Point3::from(point.coords());
         let result = self
             .shape
-            .project_local_point_and_get_location(&point, self.is_solid);
+            .project_local_point_and_get_location(&point.to_parry(), self.is_solid);
         let (_, (tri_id, _)) = result;
         tri_id
     }
@@ -104,7 +107,7 @@ impl Mesh3 {
         let (projection, (tri_id, location), normal) = self
             .project_onto_face_with_normal(&point, f64::MAX)
             .expect("surface_closest_to: no face of the mesh has a normal");
-        let sp = SurfacePoint3::new(projection.point, normal);
+        let sp = SurfacePoint3::new(Point3::from_parry(projection.point), normal);
         let bc = location
             .barycentric_coordinates()
             .expect("Barycentric coordinates should be valid");
@@ -129,20 +132,24 @@ impl Mesh3 {
     ) -> Option<(PointProjection, (u32, TrianglePointLocation), UnitVec3)> {
         let (projection, (tri_id, location)) = self
             .shape
-            .project_local_point_and_get_location_with_max_dist(point, self.is_solid, max_dist)?;
+            .project_local_point_and_get_location_with_max_dist(
+                &point.to_parry(),
+                self.is_solid,
+                max_dist,
+            )?;
         if let Some(normal) = self.shape.triangle(tri_id).normal() {
-            return Some((projection, (tri_id, location), normal));
+            return Some((projection, (tri_id, location), UnitVec3::from_parry(normal)));
         }
 
         let (tri_id, (_, (projection, location, normal))) = self.shape.bvh().find_best(
             max_dist,
-            |node: &BvhNode, _| node.aabb().distance_to_local_point(point, true),
+            |node: &BvhNode, _| node.aabb().distance_to_local_point(&point.to_parry(), true),
             |id, _| {
                 let triangle = self.shape.triangle(id);
-                let normal = triangle.normal()?;
+                let normal = UnitVec3::from_parry(triangle.normal()?);
                 let (projection, location) =
-                    triangle.project_local_point_and_get_location(point, self.is_solid);
-                let cost = dist(point, &projection.point);
+                    triangle.project_local_point_and_get_location(&point.to_parry(), self.is_solid);
+                let cost = dist(point, &Point3::from_parry(projection.point));
                 Some((cost, (projection, location, normal)))
             },
         )?;
@@ -166,8 +173,8 @@ impl Mesh3 {
         let query = Point3::from(point.coords());
         let (result, _) = self
             .shape
-            .project_local_point_and_get_location(&query, self.is_solid);
-        result.point
+            .project_local_point_and_get_location(&query.to_parry(), self.is_solid);
+        Point3::from_parry(result.point)
     }
 
     /// Projects a test point onto the mesh and returns the projection only if the mesh lies within
@@ -190,7 +197,11 @@ impl Mesh3 {
     ) -> Option<(PointProjection, u32, TrianglePointLocation)> {
         let point = Point3::from(point.coords());
         self.shape
-            .project_local_point_and_get_location_with_max_dist(&point, self.is_solid, max_dist)
+            .project_local_point_and_get_location_with_max_dist(
+                &point.to_parry(),
+                self.is_solid,
+                max_dist,
+            )
             .map(|(prj, (id, loc))| (prj, id, loc))
     }
 
@@ -236,7 +247,7 @@ impl Mesh3 {
         };
 
         let (prj, (id, loc), normal) = self.project_onto_face_with_normal(&point, max_dist)?;
-        let local = point - prj.point;
+        let local = point - Point3::from_parry(prj.point);
         // At rounding level the offset has no meaningful direction, so the angle test is
         // skipped rather than allowed to reject a point which is on the surface.
         let on_surface = local.norm() <= 1.0e-12 * point.coords.norm().max(1.0);
@@ -319,7 +330,7 @@ impl Mesh3 {
         };
 
         // A trimesh reports a back face by offsetting the index by the face count.
-        let face_count = self.shape.indices().len() as u32;
+        let face_count = self.faces().len() as u32;
         let face = if feature >= face_count {
             feature - face_count
         } else {
@@ -378,7 +389,9 @@ impl Mesh3 {
     pub fn split(&self, plane: &Plane3, allow_attribute_loss: bool) -> Result<SplitResult<Mesh3>> {
         self.check_attribute_loss("a plane split", allow_attribute_loss)?;
 
-        let result = self.shape.local_split(&plane.normal, plane.d, 1.0e-6);
+        let result = self
+            .shape
+            .local_split(&plane.normal.to_parry(), plane.d, 1.0e-6);
         Ok(match result {
             SplitResult::Pair(a, b) => {
                 let mesh_a = Mesh3::from_trimesh(a, false);

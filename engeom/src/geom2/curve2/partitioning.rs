@@ -1,10 +1,10 @@
 //! This module has tools for partitioning curves into sub-curves.
 
+use crate::common::SplitResult;
 use crate::common::points::dist;
 use crate::common::{Intersection, PCoords};
 use crate::geom2::{Aabb2, LineOps2};
 use crate::{Circle2, Curve2, Line2};
-use parry3d_f64::query::SplitResult;
 
 impl Curve2 {
     /// Returns a curve portion between the station at lengths `a` and `b` *which includes* the
@@ -228,7 +228,7 @@ impl Curve2 {
     /// ```
     /// use engeom::geom2::{Curve2, Point2};
     /// use engeom::Line2;
-    /// use parry3d_f64::query::SplitResult;
+    /// use engeom::common::SplitResult;
     ///
     /// let pts = vec![
     ///     Point2::new(0.0, 0.0), Point2::new(0.3, 0.5),
@@ -667,7 +667,7 @@ mod tests {
         assert_relative_eq!(p1.y, last.point.y, epsilon = result.tol);
 
         for index in i {
-            assert!(has_vertex(&points[index], result.shape.vertices()));
+            assert!(has_vertex(&points[index], result.points()));
         }
     }
 

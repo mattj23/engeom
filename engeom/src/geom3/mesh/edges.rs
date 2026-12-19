@@ -40,12 +40,12 @@ impl<'a> MeshEdges<'a> {
 
     /// Get a reference to the points of the mesh.
     pub fn points(&self) -> &[Point3] {
-        self.mesh.shape.vertices()
+        self.mesh.points()
     }
 
     /// Get a reference to the face indices of the mesh.
     pub fn faces(&self) -> &[[u32; 3]] {
-        self.mesh.shape.indices()
+        self.mesh.faces()
     }
 
     pub fn new(mesh: &'a Mesh3) -> Result<Self> {

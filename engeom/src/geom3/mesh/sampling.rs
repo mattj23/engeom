@@ -26,6 +26,7 @@
 
 use super::{Mesh3, MeshData3, MeshSurfPoint};
 use crate::common::IndexMask;
+use crate::common::ToParry;
 use crate::common::barycentric::{barycentric_grid, barycentric_point};
 use crate::common::points::dist;
 use crate::common::poisson_disk::sample_poisson_disk_all;
@@ -413,9 +414,9 @@ fn validate(
 
 fn triangle(points: &[Point3], vert: &[u32; 3]) -> Triangle {
     Triangle::new(
-        points[vert[0] as usize],
-        points[vert[1] as usize],
-        points[vert[2] as usize],
+        points[vert[0] as usize].to_parry(),
+        points[vert[1] as usize].to_parry(),
+        points[vert[2] as usize].to_parry(),
     )
 }
 

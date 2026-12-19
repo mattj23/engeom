@@ -8,7 +8,8 @@
 //! connected runs. [`Mesh3::section_with_plane`] is the public composition of the two.
 
 use super::Mesh3;
-use crate::common::ToEngeom;
+use crate::UnitVec3;
+use crate::common::FromParry;
 use crate::common::hash::{HashMap, HashSet};
 use crate::geom2::CurveGroup2;
 use crate::geom3::Aabb3;
@@ -204,7 +205,12 @@ impl Mesh3 {
 
         let mut segments = Vec::new();
         for face_i in candidate_faces(&self.shape, plane, faces) {
-            let Some(tri_n) = self.shape.triangle(face_i).normal() else {
+            let Some(tri_n) = self
+                .shape
+                .triangle(face_i)
+                .normal()
+                .map(UnitVec3::from_parry)
+            else {
                 continue;
             };
 
@@ -384,17 +390,22 @@ fn edge_intersection(a: &Point3, b: &Point3, plane: &Plane3) -> Option<Point3> {
 fn candidate_faces(shape: &TriMesh, plane: &Plane3, faces: Option<&IndexMask>) -> Vec<u32> {
     let mut candidates = Vec::new();
     shape.bvh().traverse(|node| {
-        if !aabb_plane(&node.aabb().to_engeom(), plane) {
+        if !aabb_plane(&Aabb3::from_parry(node.aabb()), plane) {
             return TraversalAction::Prune;
         }
 
         if let Some(index) = node.leaf_data() {
             let t = shape.triangle(index);
-            if let Some(n) = t.normal()
+            let (a, b, c) = (
+                Point3::from_parry(t.a),
+                Point3::from_parry(t.b),
+                Point3::from_parry(t.c),
+            );
+            if let Some(n) = t.normal().map(UnitVec3::from_parry)
                 && n.cross(&plane.normal).norm_squared() > 1e-10
-                && (intersects_edge(&t.a, &t.b, plane)
-                    || intersects_edge(&t.b, &t.c, plane)
-                    || intersects_edge(&t.c, &t.a, plane))
+                && (intersects_edge(&a, &b, plane)
+                    || intersects_edge(&b, &c, plane)
+                    || intersects_edge(&c, &a, plane))
             {
                 if let Some(mask) = faces {
                     if mask.get(index as usize) {

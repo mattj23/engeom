@@ -94,9 +94,11 @@
 //! queries happen.
 
 use super::{Mesh3, MeshSurfPoint};
+use crate::UnitVec3;
 use crate::common::PCoords;
-use crate::common::ToEngeom;
 use crate::common::barycentric::barycentric;
+use crate::common::parry_conv::point_vec2_to_parry;
+use crate::common::{FromParry, ToParry};
 use crate::geom2::Aabb2;
 use crate::raster2::RasterMapping;
 use crate::{Iso3, Point2, Point3, Result, SurfacePoint3, Vector2};
@@ -126,7 +128,7 @@ impl Mesh3 {
             "The mesh has no point_flat attribute. Set one with set_point_flat, for example from \
              compute_edges()?.boundary_first_flatten()?, before building a flat domain.",
         )?;
-        let flat = TriMesh::new(flat.to_vec(), self.faces().to_vec())?;
+        let flat = TriMesh::new(point_vec2_to_parry(flat.to_vec()), self.faces().to_vec())?;
         Ok(FlatDomain { mesh: self, flat })
     }
 }
@@ -139,7 +141,7 @@ impl<'a> FlatDomain<'a> {
 
     /// The bounding box of the flat domain.
     pub fn bounds(&self) -> Aabb2 {
-        self.flat.local_aabb().to_engeom()
+        Aabb2::from_parry(self.flat.local_aabb())
     }
 
     /// The flat position of a location on the surface given by a face and barycentric
@@ -162,8 +164,13 @@ impl<'a> FlatDomain<'a> {
         }
 
         let tri = self.flat.triangle(face_index);
+        let (a, b, c) = (
+            Point2::from_parry(tri.a),
+            Point2::from_parry(tri.b),
+            Point2::from_parry(tri.c),
+        );
         Ok(Point2::from(
-            tri.a.coords * bc[0] + tri.b.coords * bc[1] + tri.c.coords * bc[2],
+            a.coords * bc[0] + b.coords * bc[1] + c.coords * bc[2],
         ))
     }
 
@@ -216,12 +223,13 @@ impl<'a> FlatDomain<'a> {
             .mesh
             .project_with_tol(&point, max_dist, max_angle, None)?;
         let bc = loc.barycentric_coordinates()?;
-        let normal = self.mesh.shape.triangle(face_index).normal()?;
+        let normal = UnitVec3::from_parry(self.mesh.shape.triangle(face_index).normal()?);
 
         let flat = self
             .flat_at(face_index, bc)
             .expect("project_with_tol returns a face index of this mesh");
-        let depth = SurfacePoint3::new(prj.point, normal).scalar_projection(&point);
+        let depth =
+            SurfacePoint3::new(Point3::from_parry(prj.point), normal).scalar_projection(&point);
         Some((flat, depth))
     }
 
@@ -257,9 +265,16 @@ impl<'a> FlatDomain<'a> {
         // Solid, so that a point inside a flat triangle projects onto itself rather than onto the
         // nearest edge of that triangle.
         let p = Point2::from(flat.coords());
-        let (prj, (face_index, _)) = self.flat.project_local_point_and_get_location(&p, true);
+        let (prj, (face_index, _)) = self
+            .flat
+            .project_local_point_and_get_location(&p.to_parry(), true);
         let tri = self.flat.triangle(face_index);
-        let bc = barycentric(&tri.a, &tri.b, &tri.c, &prj.point);
+        let bc = barycentric(
+            &Point2::from_parry(tri.a),
+            &Point2::from_parry(tri.b),
+            &Point2::from_parry(tri.c),
+            &Point2::from_parry(prj.point),
+        );
         self.mesh.at_barycentric(face_index, bc)
     }
 
@@ -290,15 +305,24 @@ impl<'a> FlatDomain<'a> {
     /// coordinates in it.
     fn containing_face(&self, point: &Point2) -> Option<(u32, [f64; 3])> {
         let mut result = None;
+        let parry_point = point.to_parry();
         self.flat.bvh().traverse(|node| {
-            if !node.aabb().contains_local_point(point) {
+            if !node.aabb().contains_local_point(&parry_point) {
                 return TraversalAction::Prune;
             }
 
             if let Some(index) = node.leaf_data() {
                 let tri = self.flat.triangle(index);
-                if tri.contains_local_point(point) {
-                    result = Some((index, barycentric(&tri.a, &tri.b, &tri.c, point)));
+                if tri.contains_local_point(&parry_point) {
+                    result = Some((
+                        index,
+                        barycentric(
+                            &Point2::from_parry(tri.a),
+                            &Point2::from_parry(tri.b),
+                            &Point2::from_parry(tri.c),
+                            point,
+                        ),
+                    ));
                     return TraversalAction::EarlyExit;
                 }
             }

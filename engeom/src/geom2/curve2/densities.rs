@@ -74,8 +74,8 @@ fn y_dist(curve: &Curve2, x0: f64, x1: f64) -> f64 {
     let mut sum = 0.0;
     for i in candidates.iter() {
         let edge = curve.shape.indices()[*i as usize];
-        let p0 = curve.shape.vertices()[edge[0] as usize];
-        let p1 = curve.shape.vertices()[edge[1] as usize];
+        let p0 = curve.points()[edge[0] as usize];
+        let p1 = curve.points()[edge[1] as usize];
 
         // Check for complete miss
         if p0.x.max(p1.x) <= x0 || p0.x.min(p1.x) >= x1 {

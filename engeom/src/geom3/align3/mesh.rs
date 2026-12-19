@@ -32,6 +32,7 @@
 
 use crate::common::IndexMask;
 use crate::common::kd_tree::KdTreeSearch;
+use crate::common::parry_conv::{point_vec2_from_parry, points2_to_parry};
 use crate::common::points::{dist, mean_point};
 use crate::common::vec_f64::mean_and_stdev;
 use crate::geom3::align3::{AlignSurfMatch3, SurfaceTarget3};
@@ -515,6 +516,8 @@ pub fn sac_check(
     let check2 = (iso * check_point.sp.point).to_2d();
     let points2 = points.to_2d();
 
-    let centroid = mean_point(&convex_hull(&points2));
+    let centroid = mean_point(&point_vec2_from_parry(convex_hull(points2_to_parry(
+        &points2,
+    ))));
     dist(&centroid, &check2) <= params.sample_spacing * params.centroid_ratio
 }

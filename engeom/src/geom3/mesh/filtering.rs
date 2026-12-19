@@ -2,6 +2,7 @@
 
 use crate::common::hash::HashMap;
 use crate::common::points::{dist, mean_point, triangle_area};
+use crate::common::{FromParry, ToParry};
 use crate::common::{IndexMask, PCoords};
 use crate::geom3::mesh::MeshData3;
 use crate::geom3::mesh::algorithms::subsets::{compact_by_masks, compute_unique_point_mask};
@@ -429,8 +430,8 @@ impl TriangleFilter<'_> {
             .map(|v| {
                 other
                     .shape
-                    .project_local_point_with_max_dist(v, false, distance_tol)
-                    .map(|p| p.point)
+                    .project_local_point_with_max_dist(&v.to_parry(), false, distance_tol)
+                    .map(|p| Point3::from_parry(p.point))
             })
             .collect();
 
@@ -454,13 +455,17 @@ impl TriangleFilter<'_> {
                 continue;
             }
 
-            let Some(face_normal) = tri.normal() else {
+            let Some(face_normal) = tri.normal().map(UnitVec3::from_parry) else {
                 continue;
             };
 
             // Check that the centroid falls on a triangle of the other mesh with a normal
             // facing the same direction
-            let centroid = mean_point(&[tri.a, tri.b, tri.c]);
+            let centroid = mean_point(&[
+                Point3::from_parry(tri.a),
+                Point3::from_parry(tri.b),
+                Point3::from_parry(tri.c),
+            ]);
             let mp = other.surface_closest_to(&centroid);
             if mp.normal().angle(&face_normal) > PI * 0.45 {
                 continue;

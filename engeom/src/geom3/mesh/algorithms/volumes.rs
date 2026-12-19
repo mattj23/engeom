@@ -92,7 +92,11 @@ pub fn compute_face_mask_in_aabb(
             (3, _) => true,
             (_, true) => false,
             (0, false) => {
-                let triangle = Triangle::new(corners[0], corners[1], corners[2]);
+                let triangle = Triangle::new(
+                    corners[0].to_parry(),
+                    corners[1].to_parry(),
+                    corners[2].to_parry(),
+                );
                 intersection_test_aabb_triangle(&aabb.to_parry(), &triangle)
             }
             (_, false) => true,

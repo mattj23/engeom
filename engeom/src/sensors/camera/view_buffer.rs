@@ -3,7 +3,7 @@
 
 use super::Camera;
 use crate::common::IndexMask;
-use crate::common::ToParry;
+use crate::common::{FromParry, ToParry};
 use crate::geom3::IsoExtensions3;
 use crate::geom3::Ray3;
 use crate::na::DMatrix;
@@ -105,7 +105,7 @@ impl ViewBuffer {
     ) -> Self {
         // The rays and the meshes are both in world coordinates, so the shapes need no pose of
         // their own.
-        let at_origin = Iso3::identity();
+        let at_origin = Iso3::identity().to_parry();
 
         Self::cast_pixels(camera, iso, vec![target.faces().len()], |ray| {
             let hit = target.tri_mesh().cast_ray_and_get_normal(
@@ -158,10 +158,12 @@ impl ViewBuffer {
                 // Each cast is bounded by the nearest hit so far, so a mesh entirely behind it is
                 // rejected early in the traversal.
                 let max_t = best.as_ref().map_or(f64::MAX, |(h, _)| h.time_of_impact);
-                if let Some(hit) =
-                    mesh.tri_mesh()
-                        .cast_ray_and_get_normal(pose, &ray.to_parry(), max_t, false)
-                    && hit.time_of_impact < max_t
+                if let Some(hit) = mesh.tri_mesh().cast_ray_and_get_normal(
+                    &pose.to_parry(),
+                    &ray.to_parry(),
+                    max_t,
+                    false,
+                ) && hit.time_of_impact < max_t
                 {
                     best = Some((hit, id as u32));
                 }
@@ -222,7 +224,7 @@ impl ViewBuffer {
 
                     *pixel = PixelData {
                         depth: hit.time_of_impact * axis_fraction,
-                        normal: hit.normal.normalize(),
+                        normal: Vector3::from_parry(hit.normal).normalize(),
                         face,
                         mesh,
                         backface,

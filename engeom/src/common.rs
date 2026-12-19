@@ -43,7 +43,7 @@ pub use index_mask::IndexMask;
 pub use interval::{AngleInterval, Interval, IntervalMergeDomain, IntervalOps};
 pub use line::Line;
 pub use min_ball::compute_min_ball;
-pub use parry_conv::{ToEngeom, ToParry};
+pub use parry_conv::{FromParry, ToParry};
 pub use parry3d_f64::query::SplitResult;
 pub use points::*;
 pub use ray::Ray;

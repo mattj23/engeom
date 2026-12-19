@@ -84,7 +84,9 @@
 
 use super::Mesh3;
 use super::section::{TriIntr, chain_segments};
+use crate::common::FromParry;
 use crate::common::PCoords;
+use crate::geom3::Aabb3;
 use crate::geom3::IsoExtensions3;
 use crate::{IndexMask, Iso3, Plane3, Point3, Result, UnitVec3, Vector3};
 use levenberg_marquardt::{LeastSquaresProblem, LevenbergMarquardt};
@@ -447,8 +449,7 @@ fn balance(
 fn band_faces(mesh: &Mesh3, plane: &Plane3, band: f64, faces: Option<&IndexMask>) -> Vec<u32> {
     let mut candidates = Vec::new();
     mesh.shape.bvh().traverse(|node| {
-        let (lo, hi) = node
-            .aabb()
+        let (lo, hi) = Aabb3::from_parry(node.aabb())
             .vertices()
             .iter()
             .map(|v| plane.signed_distance_to_point(v))

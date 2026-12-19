@@ -1,5 +1,6 @@
 //! Mesh3 collision detection and distance checks
 
+use crate::common::ToParry;
 use crate::common::hash::{HashMap, HashSet};
 use crate::{Iso3, Mesh3, Result};
 use parry3d_f64::query::intersection_test;
@@ -126,9 +127,12 @@ impl MeshCollisionSet {
                 let iso2 = &lookups[id2];
 
                 // Check for collision
-                if let Ok(check) =
-                    intersection_test(iso1, mesh1.mesh.tri_mesh(), iso2, mesh2.mesh.tri_mesh())
-                    && check
+                if let Ok(check) = intersection_test(
+                    &iso1.to_parry(),
+                    mesh1.mesh.tri_mesh(),
+                    &iso2.to_parry(),
+                    mesh2.mesh.tri_mesh(),
+                ) && check
                 {
                     pairs.push((id1, id2));
                     if stop_at_first {

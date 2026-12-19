@@ -1,6 +1,7 @@
-use crate::common::ToEngeom;
 use crate::common::points::{dist, max_point_in_direction};
+use crate::common::{FromParry, ToParry};
 use crate::common::{Intersection, PCoords};
+use crate::geom2::Aabb2;
 use crate::geom2::line2::slab_method2;
 use crate::geom2::{LineOps2, intersection_param};
 use crate::{Curve2, CurveStation2, Iso2, Point2, Result, SurfacePoint2, Vector2};
@@ -17,12 +18,14 @@ impl Curve2 {
     /// returns: CurveStation2
     pub fn at_closest_to_point(&self, test_point: &impl PCoords<2>) -> CurveStation2<'_> {
         let p = Point2::from(test_point.coords());
-        let (prj, loc) = self.shape.project_local_point_and_get_location(&p, false);
+        let (prj, loc) = self
+            .shape
+            .project_local_point_and_get_location(&p.to_parry(), false);
         let (edge_index, sp) = loc;
         let dir = self.dir_of_edge(edge_index as usize);
 
         CurveStation2::new(
-            prj.point,
+            Point2::from_parry(prj.point),
             dir,
             edge_index as usize,
             sp.barycentric_coordinates()[1],
@@ -113,7 +116,7 @@ impl Curve2 {
                 candidates.push(data)
             };
 
-            if !slab_method2(&node.aabb().to_engeom(), &line.origin(), &r_inv) {
+            if !slab_method2(&Aabb2::from_parry(node.aabb()), &line.origin(), &r_inv) {
                 TraversalAction::Prune
             } else {
                 TraversalAction::Continue
@@ -134,12 +137,14 @@ impl Curve2 {
     }
 
     pub fn distance_to_other(&self, other: &Curve2) -> Result<f64> {
-        let identity = Iso2::identity();
+        let identity = Iso2::identity().to_parry();
         let pair = closest_points(&identity, &self.shape, &identity, &other.shape, f64::MAX)?;
         match pair {
             ClosestPoints::Disjoint => Ok(f64::MAX),
             ClosestPoints::Intersecting => Ok(0.0),
-            ClosestPoints::WithinMargin(a, b) => Ok(dist(&a, &b)),
+            ClosestPoints::WithinMargin(a, b) => {
+                Ok(dist(&Point2::from_parry(a), &Point2::from_parry(b)))
+            }
         }
     }
 }
