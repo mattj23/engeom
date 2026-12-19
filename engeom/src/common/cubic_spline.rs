@@ -26,7 +26,7 @@ use crate::common::{Line, solve_quadratic_real_roots};
 pub use fitting::{
     SplineBuildFn, SplineFitResult, fit_spline_to_points, fit_spline_to_points_weighted,
 };
-use parry3d_f64::na::{AbstractRotation, Isometry, Point, SVector, Unit};
+use nalgebra::{AbstractRotation, Isometry, Point, SVector, Unit};
 pub use queries::CubicSplineQueries;
 use serde::{Deserialize, Serialize};
 

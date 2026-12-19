@@ -82,7 +82,7 @@ use crate::UnitVec3;
 use crate::common::{PCoords, SPCoords};
 use crate::geom3::{Iso3, Point3, Vector3};
 use crate::na::{SVector, Unit};
-use parry3d_f64::na::{Translation3, UnitQuaternion, Vector6};
+use nalgebra::{Translation3, UnitQuaternion, Vector6};
 
 /// The storage for the six parameters of a 3D alignment problem, in the order tx, ty, tz, rx, ry,
 /// rz.

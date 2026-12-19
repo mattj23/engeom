@@ -1,4 +1,4 @@
-use crate::common::points::{dist, max_point_in_direction};
+use crate::common::points::{dist, finite_query_point, max_point_in_direction};
 use crate::common::{FromParry, ToParry};
 use crate::common::{Intersection, PCoords};
 use crate::geom2::Aabb2;
@@ -17,10 +17,10 @@ impl Curve2 {
     ///
     /// returns: CurveStation2
     pub fn at_closest_to_point(&self, test_point: &impl PCoords<2>) -> CurveStation2<'_> {
-        let p = Point2::from(test_point.coords());
+        let p = finite_query_point(test_point);
         let (prj, loc) = self
             .shape
-            .project_local_point_and_get_location(&p.to_parry(), false);
+            .project_local_point_and_get_location(p.to_parry(), false);
         let (edge_index, sp) = loc;
         let dir = self.dir_of_edge(edge_index as usize);
 
@@ -41,10 +41,11 @@ impl Curve2 {
     ///
     /// returns: f64
     pub fn dist_to_point(&self, test_point: &Point2) -> f64 {
+        let test_point = &finite_query_point(test_point);
         let (prj, _) = self
             .shape
-            .project_local_point_and_get_location(test_point, false);
-        dist(&prj.point, test_point)
+            .project_local_point_and_get_location(test_point.to_parry(), false);
+        dist(&Point2::from_parry(prj.point), test_point)
     }
 
     /// Find the point on the curve which is the maximum in the direction of the given vector.

@@ -10,7 +10,7 @@ use crate::geom2::{
 use crate::io::{read_tc_curve2_file, write_tc_curve2_file};
 use crate::na::SVector;
 use crate::{Arc2, Circle2, Line2, Resample, Result, Series1};
-use parry2d_f64::na::Unit;
+use nalgebra::Unit;
 use parry2d_f64::shape::{ConvexPolygon, Polyline};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -1157,7 +1157,9 @@ pub mod tests {
     fn make_hull_returns_the_hull_wound_counter_clockwise() {
         let curve = dented_ring();
         let hull = curve.make_hull().unwrap();
-        let hull_points = hull.points().to_vec();
+        // `make_hull` still hands out a parry `ConvexPolygon`, so its points arrive in parry's
+        // vector type and the test converts them back before asserting on geometry.
+        let hull_points = points2_from_parry(hull.points()).to_vec();
 
         // The dent is excluded, so the hull is smaller than the curve
         assert!(
@@ -1196,7 +1198,7 @@ pub mod tests {
         let curve = dented_ring();
 
         let by_index = convex_hull_2d(curve.points());
-        let hull_points = curve.make_hull().unwrap().points().to_vec();
+        let hull_points = points2_from_parry(curve.make_hull().unwrap().points()).to_vec();
         assert_eq!(by_index.len(), hull_points.len());
 
         // The same ring, but either may start at a different vertex of it

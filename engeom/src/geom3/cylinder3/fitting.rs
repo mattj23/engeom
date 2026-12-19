@@ -33,7 +33,7 @@ use crate::common::consensus::{ConsensusModel, Magsac};
 use crate::geom3::IsoExtensions3;
 use crate::{Iso3, Point3, Result, SurfacePoint3, UnitVec3, Vector3};
 use levenberg_marquardt::{LeastSquaresProblem, LevenbergMarquardt};
-use parry3d_f64::na::{Dyn, Matrix, Matrix3, Owned, U1, U5, UnitQuaternion, Vector, Vector5};
+use nalgebra::{Dyn, Matrix, Matrix3, Owned, U1, U5, UnitQuaternion, Vector, Vector5};
 
 /// The signed radial distance from a point to an infinite cylinder's surface: the perpendicular
 /// distance from the point to the axis line, minus the radius. It is positive outside the cylinder
@@ -484,7 +484,7 @@ mod tests {
     use crate::{Point3, UnitVec3, Vector3};
     use approx::assert_relative_eq;
     use levenberg_marquardt::LeastSquaresProblem;
-    use parry3d_f64::na::Vector5;
+    use nalgebra::Vector5;
     use std::f64::consts::TAU;
 
     fn tilted() -> Cylinder3 {

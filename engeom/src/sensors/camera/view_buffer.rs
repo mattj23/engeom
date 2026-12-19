@@ -208,19 +208,11 @@ impl ViewBuffer {
                         continue;
                     };
 
-                    let FeatureId::Face(feature) = hit.feature else {
-                        continue;
-                    };
-
-                    // A trimesh reports a back face by offsetting the index by the face count,
-                    // which is the only record of which side of the surface was seen.
-                    let face_count = face_counts[mesh as usize];
-                    let backface = feature as usize >= face_count;
-                    let face = if backface {
-                        feature - face_count as u32
-                    } else {
-                        feature
-                    };
+                    // The sub-shape of a trimesh is the triangle that was struck. Which side of
+                    // it was seen is reported separately: a triangle's two faces are feature 0,
+                    // the front, and feature 1, the back.
+                    let face = hit.subshape;
+                    let backface = hit.feature == FeatureId::Face(1);
 
                     *pixel = PixelData {
                         depth: hit.time_of_impact * axis_fraction,
@@ -1241,7 +1233,7 @@ mod tests {
                 // A pixel on the large sphere must not have been able to see the small one.
                 let ray_dir = (p - iso.origin()).normalize();
                 let t = sphere.tri_mesh().cast_ray(
-                    &near,
+                    &near.to_parry(),
                     &Ray3::new(iso.origin(), ray_dir).to_parry(),
                     f64::MAX,
                     false,

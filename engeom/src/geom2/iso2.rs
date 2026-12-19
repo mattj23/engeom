@@ -1,7 +1,7 @@
 //! This module has additional tools and functions for working with 2D isometries
 
 use crate::{Iso2, Point2, Result, UnitVec2, Vector2};
-use parry2d_f64::na::{Matrix3, Translation2, UnitComplex, try_convert};
+use nalgebra::{Matrix3, Translation2, UnitComplex, try_convert};
 use std::f64::consts::PI;
 
 pub trait IsoExtensions2 {

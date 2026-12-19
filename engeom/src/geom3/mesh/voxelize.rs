@@ -147,15 +147,14 @@ pub fn compute_voxel_surface_points(
 
                 // A degenerate face has no normal to report and no area to occupy, so it is not
                 // allowed to claim a cell. A cell touched by nothing else stays unoccupied.
-                let Some(normal) = tri.normal() else {
+                let Some(normal) = tri.normal().map(UnitVec3::from_parry) else {
                     continue;
                 };
 
                 rasterize_face(&tri, voxel_size, |key| {
                     let center = cell_center(key, voxel_size);
-                    let point = Point3::from_parry(
-                        tri.project_local_point(&center.to_parry(), false).point,
-                    );
+                    let point =
+                        Point3::from_parry(tri.project_local_point(center.to_parry(), false).point);
                     let candidate = CellBest {
                         d2: (point - center).norm_squared(),
                         face: face_index,

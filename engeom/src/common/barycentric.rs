@@ -22,7 +22,7 @@
 
 use crate::Point3;
 use crate::common::{PCoords, linear_space};
-use parry3d_f64::na::{Point, SVector};
+use nalgebra::{Point, SVector};
 
 /// Calculate the barycentric coordinates of a point `p` with respect to the triangle defined by
 /// points `a`, `b`, and `c` in D-dimensional space.  The barycentric coordinates are a way of

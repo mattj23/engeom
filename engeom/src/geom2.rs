@@ -18,14 +18,14 @@ use crate::common::surface_point::SurfacePoint;
 use crate::common::svd_basis::SvdBasis;
 use crate::common::{PCoords, SPCoords, SurfacePointCollection};
 use crate::na::SVector;
-use parry2d_f64::na::UnitComplex;
+use nalgebra::UnitComplex;
 use serde::{Deserialize, Serialize};
 use std::ops;
 
-pub type Point2 = parry2d_f64::na::Point2<f64>;
-pub type Vector2 = parry2d_f64::na::Vector2<f64>;
-pub type UnitVec2 = parry2d_f64::na::Unit<Vector2>;
-pub type Iso2 = parry2d_f64::na::Isometry2<f64>;
+pub type Point2 = nalgebra::Point2<f64>;
+pub type Vector2 = nalgebra::Vector2<f64>;
+pub type UnitVec2 = nalgebra::Unit<Vector2>;
+pub type Iso2 = nalgebra::Isometry2<f64>;
 pub type SvdBasis2 = SvdBasis<2>;
 /// A half-infinite line in 2D space, starting at an origin and extending in a direction.
 ///

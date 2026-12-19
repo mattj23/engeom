@@ -1,12 +1,12 @@
 use crate::common::domain_window::DomainWindowIter;
 use crate::common::parry_conv::{point_vec3_to_parry, points3_from_parry};
-use crate::common::points::{dist, ramer_douglas_peucker};
+use crate::common::points::{dist, finite_query_point, ramer_douglas_peucker};
 use crate::common::{FromParry, ToParry};
 use crate::errors::InvalidGeometry;
 use crate::geom3::{Aabb3, Iso3, Plane3, Point3, UnitVec3};
 use crate::io::{read_tc_curve3_file, write_tc_curve3_file};
 use crate::{Func1, Polynomial, Resample, Result, Smoothing, SurfacePoint3, SvdBasis3};
-use parry3d_f64::na::Unit;
+use nalgebra::Unit;
 use parry3d_f64::query::PointQueryWithLocation;
 use parry3d_f64::shape::Polyline;
 use std::path::Path;
@@ -231,9 +231,10 @@ impl Curve3 {
     }
 
     pub fn at_closest_to_point(&self, test_point: &Point3) -> CurveStation3<'_> {
+        let test_point = &finite_query_point(test_point);
         let (prj, loc) = self
             .line
-            .project_local_point_and_get_location(&test_point.to_parry(), false);
+            .project_local_point_and_get_location(test_point.to_parry(), false);
         let (edge_index, sp) = loc;
         CurveStation3::new(
             Point3::from_parry(prj.point),
@@ -253,9 +254,10 @@ impl Curve3 {
     }
 
     pub fn dist_to_point(&self, test_point: &Point3) -> f64 {
+        let test_point = &finite_query_point(test_point);
         let (prj, _) = self
             .line
-            .project_local_point_and_get_location(&test_point.to_parry(), false);
+            .project_local_point_and_get_location(test_point.to_parry(), false);
         dist(test_point, &Point3::from_parry(prj.point))
     }
 

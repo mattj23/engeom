@@ -14,7 +14,7 @@ use crate::common::PCoords;
 use crate::common::consensus::{ConsensusModel, Magsac};
 use crate::{Point2, Result};
 use levenberg_marquardt::{LeastSquaresProblem, LevenbergMarquardt};
-use parry2d_f64::na::{Dyn, Matrix, Matrix3, Owned, U1, U3, Vector, Vector3};
+use nalgebra::{Dyn, Matrix, Matrix3, Owned, U1, U3, Vector, Vector3};
 
 impl ConsensusModel<2> for Circle2 {
     type Point = Point2;

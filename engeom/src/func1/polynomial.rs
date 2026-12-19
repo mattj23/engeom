@@ -4,7 +4,7 @@
 //! polynomial is also provided.
 
 use super::Func1;
-use parry2d_f64::na::DMatrix;
+use nalgebra::DMatrix;
 
 pub type Quadratic = Polynomial<3>;
 pub type Cubic = Polynomial<4>;

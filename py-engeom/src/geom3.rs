@@ -9,11 +9,11 @@ use crate::geom2::{
 };
 use engeom::common::To2D;
 use engeom::geom3::IsoExtensions3;
+use nalgebra::{Quaternion, Translation3, UnitQuaternion};
 use numpy::ndarray::{Array1, Array2};
 use numpy::{
     IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods,
 };
-use parry3d_f64::na::{Quaternion, Translation3, UnitQuaternion};
 use pyo3::exceptions::PyIOError;
 use pyo3::exceptions::PyIndexError;
 use pyo3::exceptions::PyValueError;

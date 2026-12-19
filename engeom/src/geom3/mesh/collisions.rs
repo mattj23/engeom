@@ -132,7 +132,7 @@ impl MeshCollisionSet {
                     mesh1.mesh.tri_mesh(),
                     &iso2.to_parry(),
                     mesh2.mesh.tri_mesh(),
-                ) && check
+                ) && check.intersecting
                 {
                     pairs.push((id1, id2));
                     if stop_at_first {

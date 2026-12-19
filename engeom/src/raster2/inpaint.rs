@@ -1,7 +1,7 @@
 use crate::image::{GrayImage, Luma};
 use crate::raster2::raster_mask::RasterMask;
 use crate::raster2::{Point2I, ScalarImage};
-use parry3d_f64::na::DMatrix;
+use nalgebra::DMatrix;
 
 const KNOWN: u8 = 0;
 const BAND: u8 = 1;

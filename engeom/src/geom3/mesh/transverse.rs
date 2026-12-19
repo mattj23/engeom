@@ -90,7 +90,7 @@ use crate::geom3::Aabb3;
 use crate::geom3::IsoExtensions3;
 use crate::{IndexMask, Iso3, Plane3, Point3, Result, UnitVec3, Vector3};
 use levenberg_marquardt::{LeastSquaresProblem, LevenbergMarquardt};
-use parry3d_f64::na::{Matrix, Matrix2, Matrix3, Owned, U2, UnitQuaternion, Vector, Vector2};
+use nalgebra::{Matrix, Matrix2, Matrix3, Owned, U2, UnitQuaternion, Vector, Vector2};
 use parry3d_f64::partitioning::TraversalAction;
 use std::f64::consts::FRAC_PI_2;
 
@@ -403,7 +403,7 @@ fn balance(
     };
 
     for face in band_faces(mesh, &plane, band, faces) {
-        let Some(face_n) = mesh.shape.triangle(face).normal() else {
+        let Some(face_n) = mesh.face_normal(face) else {
             continue;
         };
         let (area, centroid) = clipped_area(mesh, face, &plane, band);
@@ -471,8 +471,8 @@ fn band_faces(mesh: &Mesh3, plane: &Plane3, band: f64, faces: Option<&IndexMask>
 
 /// The area of the face within `band` of the plane and the centroid of that area.
 fn clipped_area(mesh: &Mesh3, face: u32, plane: &Plane3, band: f64) -> (f64, Point3) {
-    let tri = mesh.shape.triangle(face);
-    let mut polygon = vec![tri.a, tri.b, tri.c];
+    let tri = mesh.face_points(face);
+    let mut polygon = tri.to_vec();
     polygon = clip_polygon(&polygon, |p| band - plane.signed_distance_to_point(p));
     polygon = clip_polygon(&polygon, |p| band + plane.signed_distance_to_point(p));
     if polygon.len() < 3 {

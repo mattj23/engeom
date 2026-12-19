@@ -14,7 +14,7 @@ use crate::common::PCoords;
 use crate::common::consensus::{ConsensusModel, Magsac};
 use crate::{Point3, Result, Vector3};
 use levenberg_marquardt::{LeastSquaresProblem, LevenbergMarquardt};
-use parry3d_f64::na::{Dyn, Matrix, Matrix4, Owned, U1, U4, Vector, Vector4};
+use nalgebra::{Dyn, Matrix, Matrix4, Owned, U1, U4, Vector, Vector4};
 
 /// The signed radial distance from a point to a sphere's surface: `|point − center| − radius`. It
 /// is positive outside the sphere and negative inside; only its magnitude is used for scoring, but

@@ -263,7 +263,7 @@ impl<'a> FlatDomain<'a> {
         let p = Point2::from(flat.coords());
         let (prj, (face_index, _)) = self
             .flat
-            .project_local_point_and_get_location(&p.to_parry(), true);
+            .project_local_point_and_get_location(p.to_parry(), true);
         let tri = self.flat.triangle(face_index);
         let bc = barycentric(
             &Point2::from_parry(tri.a),
@@ -303,13 +303,13 @@ impl<'a> FlatDomain<'a> {
         let mut result = None;
         let parry_point = point.to_parry();
         self.flat.bvh().traverse(|node| {
-            if !node.aabb().contains_local_point(&parry_point) {
+            if !node.aabb().contains_local_point(parry_point) {
                 return TraversalAction::Prune;
             }
 
             if let Some(index) = node.leaf_data() {
                 let tri = self.flat.triangle(index);
-                if tri.contains_local_point(&parry_point) {
+                if tri.contains_local_point(parry_point) {
                     result = Some((
                         index,
                         barycentric(

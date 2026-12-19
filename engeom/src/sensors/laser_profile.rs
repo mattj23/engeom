@@ -376,7 +376,7 @@ impl SimulatedPointSensor for LaserProfile {
                 }
 
                 points.push(impact);
-                normals.push(UnitVec3::new_normalize(ri.normal));
+                normals.push(UnitVec3::new_normalize(Vector3::from_parry(ri.normal)));
             }
         }
 

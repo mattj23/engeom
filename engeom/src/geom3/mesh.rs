@@ -189,6 +189,46 @@ impl Mesh3 {
     pub fn face_count(&self) -> usize {
         self.faces().len()
     }
+
+    /// Get the three vertex positions of a face, in the winding order the face names them.
+    ///
+    /// # Arguments
+    ///
+    /// * `face_index`: the index of the face to look up
+    ///
+    /// returns: `[Point3; 3]`
+    ///
+    /// # Panics
+    ///
+    /// If `face_index` is not a face of this mesh.
+    pub fn face_points(&self, face_index: u32) -> [Point3; 3] {
+        let face = self.faces()[face_index as usize];
+        let points = self.points();
+        [
+            points[face[0] as usize],
+            points[face[1] as usize],
+            points[face[2] as usize],
+        ]
+    }
+
+    /// Get the unit normal of a face, or `None` if the face is degenerate enough to have no
+    /// direction.
+    ///
+    /// # Arguments
+    ///
+    /// * `face_index`: the index of the face to look up
+    ///
+    /// returns: `Option<UnitVec3>`
+    ///
+    /// # Panics
+    ///
+    /// If `face_index` is not a face of this mesh.
+    pub fn face_normal(&self, face_index: u32) -> Option<UnitVec3> {
+        self.shape
+            .triangle(face_index)
+            .normal()
+            .map(UnitVec3::from_parry)
+    }
 }
 
 // ===============================================================================================
@@ -454,7 +494,7 @@ impl Mesh3 {
             flags |= TriMeshFlags::DELETE_DEGENERATE_TRIANGLES;
         }
 
-        let shape = TriMesh::with_flags(vertices, triangles, flags)?;
+        let shape = TriMesh::with_flags(point_vec3_to_parry(vertices), triangles, flags)?;
         Ok(Self {
             shape,
             point_attrs: PointAttrSet3::empty(),
@@ -779,7 +819,7 @@ impl Mesh3 {
         let new_shape = self
             .shape
             .clone()
-            .scaled(&Vector3::new(scale, scale, scale));
+            .scaled(Vector3::new(scale, scale, scale).to_parry());
 
         let mut result = Mesh3::from_trimesh(new_shape, self.is_solid);
         result.point_attrs = self.point_attrs.clone();
@@ -2070,6 +2110,18 @@ mod tests {
         assert!(bare.split(&plane, false).is_ok());
 
         Ok(())
+    }
+
+    /// `points()` reinterprets the shape's own vertex buffer rather than copying it, which is
+    /// what keeps its several hundred call sites free. A conversion that silently became a copy
+    /// would still return the right numbers, so compare the addresses rather than the values.
+    #[test]
+    fn points_borrow_the_shapes_own_vertex_buffer() {
+        let mesh = Mesh3::create_box(1.0, 2.0, 3.0, false);
+        let ours = mesh.points().as_ptr() as usize;
+        let theirs = mesh.tri_mesh().vertices().as_ptr() as usize;
+        assert_eq!(ours, theirs, "points() copied the vertex buffer");
+        assert_eq!(mesh.points().len(), mesh.tri_mesh().vertices().len());
     }
 
     /// The 3D hull returns vertices and faces, and the winding of those faces is what decides

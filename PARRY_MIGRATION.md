@@ -540,3 +540,73 @@ Then, back on this branch:
 6. Only then the version bump, the nalgebra bridge, and the conversion shims.
 
 The branch stays on 0.25.1 through step 5, and is merged from `develop` as that moves.
+
+## What each contract did when it crossed
+
+Written after the bump to 0.31.1 landed, from what the suite actually reported. The whole set
+passed with no assertion changed: 2307 engeom lib tests and 235 doctests, the same counts as on
+0.25.1.
+
+### 1. The back face ray encoding: changed, as predicted
+
+`RayIntersection` now carries `subshape`, which for a `TriMesh` is the triangle that was struck
+from either side, and `feature` reports the triangle's own face: `Face(0)` for the front and
+`Face(1)` for the back (`ray_triangle.rs:105`, `fid = if d < 0.0 { 0 } else { 1 }`). Both call
+sites lost their face-count arithmetic. The predicted asymmetry was real: `Mesh3::cast_ray` would
+have kept returning correct indices by accident, while `view_buffer.rs` would have reported every
+hit as a front face.
+
+### 2 through 5: no change
+
+Nothing in the bounding volume traversal, the split, the barycentric reporting or the point query
+locations behaved differently. The BVH API survived intact, as the pre-planning reading found.
+
+### 6. The non-finite query point: changed, and the panic was restored
+
+The eight `#[should_panic]` tests were the only failures the bump produced. parry no longer
+unwraps, so a `NaN` or infinite query point silently projected onto whichever element the search
+reached first. `common::points::finite_query_point` now reads the point at engeom's own entry
+points (`Mesh3::distance_closest_to`, `point_closest_to`, `face_closest_to`, `surface_closest_to`,
+`Curve2::dist_to_point`, `at_closest_to_point`, and the `Curve3` pair) and panics on a non-finite
+coordinate, which keeps the old behavior. Whether a panic is the right long-term answer is a
+separate question, deliberately not taken here. The two bounded projections still return `None`.
+
+### 7. `ClosestPoints`: no change
+
+Still the same three variants, and `Disjoint` still carries no distance.
+
+## Other findings from the bump
+
+- **The 2D hull keeps its name.** `convex_hull` / `convex_hull_idx` were not renamed out from
+  under us: parry 0.31.1 re-exports `convex_hull2 as convex_hull` under `dim2`
+  (`transformation/mod.rs:6`), so `geom3/align3/mesh.rs` needed no change. The planned rename was
+  unnecessary.
+- **`intersection_test` returns a struct.** It answers `ShapeIntersection { intersecting,
+  subshape1, subshape2 }` rather than a bare `bool`. `geom3/mesh/collisions.rs` reads
+  `.intersecting` and behaves as before; the two sub-shape ids are new information nothing uses
+  yet.
+- **The degeneracy threshold for a face normal moved.** `Triangle::normal()` is now
+  `scaled_normal().try_normalize()`, where it used to compare the scaled normal's norm against
+  `DEFAULT_EPSILON`. glam's `try_normalize` rejects only a zero or non-finite length, so parry now
+  accepts normals for triangles it used to reject. Nothing in the suite noticed, because the
+  degenerate fixtures are degenerate to the bit. Note that `engeom` separately has
+  `compute_face_normal`, whose test is scale-invariant on the sine rather than absolute on the
+  norm; the two now disagree in a narrow band. `Mesh3::face_normal` deliberately still delegates to
+  parry so that this bump changed no behavior, but which of the two the crate should use is an open
+  question.
+- **The conversions hid the type change, as intended.** Once the shim had real bodies, the files
+  that still failed to compile were the ones the shim had not been routed through, which is a
+  direct measure of what increment 2 missed: the `Triangle` accessors in `mesh/filtering.rs`,
+  `mesh/sampling.rs` and `mesh/transverse.rs`, which read `tri.a/b/c` and `tri.normal()` and
+  type-checked on 0.25.1 because those were nalgebra types. They now go through two new `Mesh3`
+  accessors, `face_points` and `face_normal`, which is where they belonged anyway.
+- **parry no longer takes query points by reference.** `project_local_point*`,
+  `contains_local_point`, `cast_ray`, `scaled` and `local_split` take the glam vector by value, so
+  about a dozen call sites lost an `&`. Mechanical, and the compiler finds all of them.
+- **`Curve2::make_hull` is the last parry type in the public API.** It still returns a parry
+  `ConvexPolygon`, so `py-engeom/src/geom2.rs` and two tests in `geom2/curve2.rs` convert its
+  points back through the shim. It wants the same treatment the bounded projections got.
+- **Duplicate dependencies.** One nalgebra of ours (0.34.1), but `imageproc 0.25` pulls 0.32.6,
+  which predates this work. One bytemuck. Two hashbrowns: ours and parry's are both 0.17.2, but
+  parry's own `spade 2.15.1` pulls 0.16.1, which we cannot pin away. Three simbas, none of whose
+  types cross the boundary.

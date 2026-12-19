@@ -23,7 +23,7 @@ mod unroll_transform;
 mod xyz_quat;
 mod xyzwpr;
 
-use parry3d_f64::na::UnitQuaternion;
+use nalgebra::UnitQuaternion;
 
 use crate::common::surface_point::{SurfacePoint, SurfacePointCollection};
 use crate::common::svd_basis::SvdBasis;
@@ -56,10 +56,10 @@ pub use unroll_transform::UnrollTransform;
 pub use xyz_quat::XyzQuat;
 pub use xyzwpr::XyzWpr;
 
-pub type Point3 = parry3d_f64::na::Point3<f64>;
-pub type Vector3 = parry3d_f64::na::Vector3<f64>;
-pub type UnitVec3 = parry3d_f64::na::Unit<Vector3>;
-pub type Iso3 = parry3d_f64::na::Isometry3<f64>;
+pub type Point3 = nalgebra::Point3<f64>;
+pub type Vector3 = nalgebra::Vector3<f64>;
+pub type UnitVec3 = nalgebra::Unit<Vector3>;
+pub type Iso3 = nalgebra::Isometry3<f64>;
 
 /// A half-infinite line in 3D space, starting at an origin and extending in a direction.
 ///

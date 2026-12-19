@@ -2,14 +2,13 @@
 
 use super::{Mesh3, MeshSurfPoint};
 use crate::common::barycentric::barycentric_point;
-use crate::common::points::dist;
+use crate::common::points::{dist, finite_query_point};
 use crate::common::{FromParry, SplitResult, ToParry};
 use crate::common::{IndexMask, PCoords};
 use crate::geom3::Ray3;
 use crate::{Iso3, Plane3, Point3, Result, SurfacePoint3, UnitVec3};
 use parry3d_f64::partitioning::BvhNode;
 use parry3d_f64::query::{PointProjection, PointQuery, PointQueryWithLocation, RayCast};
-use parry3d_f64::shape::FeatureId;
 use parry3d_f64::shape::TrianglePointLocation;
 use rayon::prelude::*;
 use std::f64::consts::PI;
@@ -27,10 +26,10 @@ impl Mesh3 {
     ///
     /// returns: f64
     pub fn distance_closest_to(&self, point: &impl PCoords<3>) -> f64 {
-        let point = Point3::from(point.coords());
+        let point = finite_query_point(point);
         let result = self
             .shape
-            .project_local_point_and_get_location(&point.to_parry(), self.is_solid);
+            .project_local_point_and_get_location(point.to_parry(), self.is_solid);
         let (projection, _) = result;
         dist(&point, &Point3::from_parry(projection.point))
     }
@@ -75,10 +74,10 @@ impl Mesh3 {
     ///
     /// returns: u32
     pub fn face_closest_to(&self, point: &impl PCoords<3>) -> u32 {
-        let point = Point3::from(point.coords());
+        let point = finite_query_point(point);
         let result = self
             .shape
-            .project_local_point_and_get_location(&point.to_parry(), self.is_solid);
+            .project_local_point_and_get_location(point.to_parry(), self.is_solid);
         let (_, (tri_id, _)) = result;
         tri_id
     }
@@ -103,7 +102,7 @@ impl Mesh3 {
     ///
     /// If no face of the mesh has a normal, there is no surface point to return.
     pub fn surface_closest_to(&self, point: &impl PCoords<3>) -> MeshSurfPoint {
-        let point = Point3::from(point.coords());
+        let point = finite_query_point(point);
         self.project_onto_face_with_normal(&point, f64::MAX)
             .expect("surface_closest_to: no face of the mesh has a normal")
     }
@@ -124,7 +123,7 @@ impl Mesh3 {
         let (projection, (tri_id, location)) = self
             .shape
             .project_local_point_and_get_location_with_max_dist(
-                &point.to_parry(),
+                point.to_parry(),
                 self.is_solid,
                 max_dist,
             )?;
@@ -139,12 +138,12 @@ impl Mesh3 {
 
         let (tri_id, (_, (projection, location, normal))) = self.shape.bvh().find_best(
             max_dist,
-            |node: &BvhNode, _| node.aabb().distance_to_local_point(&point.to_parry(), true),
+            |node: &BvhNode, _| node.aabb().distance_to_local_point(point.to_parry(), true),
             |id, _| {
                 let triangle = self.shape.triangle(id);
                 let normal = UnitVec3::from_parry(triangle.normal()?);
                 let (projection, location) =
-                    triangle.project_local_point_and_get_location(&point.to_parry(), self.is_solid);
+                    triangle.project_local_point_and_get_location(point.to_parry(), self.is_solid);
                 let cost = dist(point, &Point3::from_parry(projection.point));
                 Some((cost, (projection, location, normal)))
             },
@@ -166,10 +165,10 @@ impl Mesh3 {
     ///
     /// The closest point on the mesh surface to `point`.
     pub fn point_closest_to(&self, point: &impl PCoords<3>) -> Point3 {
-        let query = Point3::from(point.coords());
+        let query = finite_query_point(point);
         let (result, _) = self
             .shape
-            .project_local_point_and_get_location(&query.to_parry(), self.is_solid);
+            .project_local_point_and_get_location(query.to_parry(), self.is_solid);
         Point3::from_parry(result.point)
     }
 
@@ -320,19 +319,9 @@ impl Mesh3 {
             .shape
             .cast_local_ray_and_get_normal(&ray.to_parry(), max_t, false)?;
 
-        let FeatureId::Face(feature) = hit.feature else {
-            return None;
-        };
-
-        // A trimesh reports a back face by offsetting the index by the face count.
-        let face_count = self.faces().len() as u32;
-        let face = if feature >= face_count {
-            feature - face_count
-        } else {
-            feature
-        };
-
-        Some((hit.time_of_impact, face))
+        // The sub-shape of a trimesh is the triangle that was struck, from either side, so there
+        // is no side-dependent decoding to undo.
+        Some((hit.time_of_impact, hit.subshape))
     }
 
     /// Casts many rays against the mesh in parallel. See [`Mesh3::cast_ray`] for the meaning of
@@ -386,7 +375,7 @@ impl Mesh3 {
 
         let result = self
             .shape
-            .local_split(&plane.normal.to_parry(), plane.d, 1.0e-6);
+            .local_split(plane.normal.to_parry(), plane.d, 1.0e-6);
         Ok(match result {
             SplitResult::Pair(a, b) => {
                 let mesh_a = Mesh3::from_trimesh(a, false);
@@ -426,7 +415,7 @@ mod tests {
     use crate::geom3::Mesh3;
     use crate::tests::stanford_bun_4;
     use approx::assert_relative_eq;
-    use parry3d_f64::na::Vector3;
+    use nalgebra::Vector3;
 
     /// A unit square at z = 0 (faces 0 and 1), plus the given extra points and faces
     fn square_with(extra_points: &[Point3], extra_faces: &[[u32; 3]]) -> Mesh3 {
@@ -736,14 +725,11 @@ mod tests {
         let mesh = Mesh3::create_box(1.0, 1.0, 1.0, false);
         let eps = 1.0e-12;
 
-        for (face_index, face) in mesh.faces().iter().enumerate() {
-            let face_index = face_index as u32;
-            let a = mesh.points()[face[0] as usize];
-            let b = mesh.points()[face[1] as usize];
-            let c = mesh.points()[face[2] as usize];
+        for face_index in 0..mesh.face_count() as u32 {
+            let [a, b, c] = mesh.face_points(face_index);
 
             let centroid = Point3::from((a.coords + b.coords + c.coords) / 3.0);
-            let normal = mesh.tri_mesh().triangle(face_index).normal().unwrap();
+            let normal = mesh.face_normal(face_index).unwrap();
 
             let edge1 = b - a;
             let edge2 = c - a;

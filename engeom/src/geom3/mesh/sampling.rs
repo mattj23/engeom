@@ -26,12 +26,12 @@
 
 use super::{Mesh3, MeshData3, MeshSurfPoint};
 use crate::common::IndexMask;
-use crate::common::ToParry;
 use crate::common::barycentric::{barycentric_grid, barycentric_point};
-use crate::common::points::dist;
+use crate::common::points::{dist, triangle_area};
 use crate::common::poisson_disk::sample_poisson_disk_all;
+use crate::common::{FromParry, ToParry};
 use crate::geom3::point_cloud::PointCloud3;
-use crate::{Point3, Result, SurfacePoint3};
+use crate::{Point3, Result, SurfacePoint3, UnitVec3};
 use parry3d_f64::shape::Triangle;
 
 // ===============================================================================================
@@ -252,27 +252,27 @@ pub fn compute_dense_surface_points(
         }
 
         let tri = triangle(points, vert);
-        let Some(normal) = tri.normal() else {
+        let Some(normal) = parry_triangle(&tri).normal().map(UnitVec3::from_parry) else {
             continue;
         };
         let face_index = face_i as u32;
 
         let mut push = |bc: [f64; 3]| {
-            let at = barycentric_point(&tri.a, &tri.b, &tri.c, bc);
+            let at = barycentric_point(&tri[0], &tri[1], &tri[2], bc);
             let sp = SurfacePoint3::new(at, normal);
             sampled.push(MeshSurfPoint { face_index, bc, sp });
         };
 
-        if dist(&tri.a, &tri.b) < max_spacing
-            && dist(&tri.a, &tri.c) < max_spacing
-            && dist(&tri.b, &tri.c) < max_spacing
+        if dist(&tri[0], &tri[1]) < max_spacing
+            && dist(&tri[0], &tri[2]) < max_spacing
+            && dist(&tri[1], &tri[2]) < max_spacing
         {
             // If every pair of vertices is closer than the maximum spacing, sample only the face
             // centroid. The centroid of an equally sized neighboring triangle should be within
             // the maximum spacing of this triangle's centroid.
             push([1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0]);
         } else {
-            for bc in barycentric_grid(&tri.a, &tri.b, &tri.c, max_spacing) {
+            for bc in barycentric_grid(&tri[0], &tri[1], &tri[2], max_spacing) {
                 push(bc);
             }
         }
@@ -333,8 +333,8 @@ pub fn compute_uniform_surface_points(
     let mut total_area = 0.0;
     for (face_i, vert) in faces.iter().enumerate() {
         let tri = triangle(points, vert);
-        let area = tri.area();
-        if let Some(normal) = tri.normal()
+        let area = triangle_area(&tri[0], &tri[1], &tri[2]);
+        if let Some(normal) = parry_triangle(&tri).normal().map(UnitVec3::from_parry)
             && area > 0.0
         {
             total_area += area;
@@ -359,7 +359,7 @@ pub fn compute_uniform_surface_points(
         let r2 = rand::random::<f64>();
         let s = r1.sqrt();
         let bc = [1.0 - s, s * (1.0 - r2), s * r2];
-        let at = barycentric_point(&tri.a, &tri.b, &tri.c, bc);
+        let at = barycentric_point(&tri[0], &tri[1], &tri[2], bc);
         result.push(MeshSurfPoint {
             face_index: *face_index,
             bc,
@@ -412,12 +412,18 @@ fn validate(
     Ok(())
 }
 
-fn triangle(points: &[Point3], vert: &[u32; 3]) -> Triangle {
-    Triangle::new(
-        points[vert[0] as usize].to_parry(),
-        points[vert[1] as usize].to_parry(),
-        points[vert[2] as usize].to_parry(),
-    )
+fn triangle(points: &[Point3], vert: &[u32; 3]) -> [Point3; 3] {
+    [
+        points[vert[0] as usize],
+        points[vert[1] as usize],
+        points[vert[2] as usize],
+    ]
+}
+
+/// The same triangle as parry sees it, for the normal, which is parry's own computation and has
+/// its own degeneracy threshold.
+fn parry_triangle(p: &[Point3; 3]) -> Triangle {
+    Triangle::new(p[0].to_parry(), p[1].to_parry(), p[2].to_parry())
 }
 
 /// Build the cloud form from the surface form, omitting the link back to the faces.

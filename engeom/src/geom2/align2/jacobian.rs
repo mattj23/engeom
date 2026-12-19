@@ -3,7 +3,7 @@
 
 use crate::common::{PCoords, SPCoords};
 use crate::geom2::align2::{AlignStorage2, AlignValues2};
-use parry2d_f64::na::{Dim, Matrix, RawStorageMut, Storage, U3};
+use nalgebra::{Dim, Matrix, RawStorageMut, Storage, U3};
 
 /// This is a helper function to calculate the partial derivatives of the parameters for a residual
 /// distance between a test point and a surface point on a target entity.

@@ -80,7 +80,7 @@ mod params;
 mod points_to_surface;
 mod target;
 
-use parry2d_f64::na::Vector3;
+use nalgebra::Vector3;
 
 /// The storage for the three parameters of a 2D alignment problem, in the order tx, ty, rz.
 pub type AlignStorage2 = Vector3<f64>;
