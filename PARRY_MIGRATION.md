@@ -82,7 +82,7 @@ Both are public. They need either a wrapper of our own or an accepted break.
 | `TriMesh` (3D) | `geom3/mesh.rs`, `geom3/mesh/section.rs` |
 | `TriMesh` (2D) | `geom3/mesh/flat_domain.rs` |
 | `TriMeshFlags` | `geom3/mesh.rs` |
-| `Polyline` (2D) | `geom2/curve2.rs`, `geom2/polyline2.rs` |
+| `Polyline` (2D) | `geom2/curve2.rs` (`geom2/polyline2.rs` has since been removed) |
 | `Polyline` (3D) | `geom3/curve3.rs` |
 | `ConvexPolygon` | `geom2/curve2.rs`, `geom2/hull.rs` |
 | `Triangle` | `geom3/mesh/sampling.rs`, `geom3/mesh/voxelize.rs`, `geom3/mesh/algorithms/volumes.rs` |
@@ -97,7 +97,7 @@ Note that `Mesh3` holds its `TriMesh` internally because `TriMesh::new` uncondit
 
 | item | files |
 |---|---|
-| `Ray` | 12 sites: `geom2.rs` (as the public `Ray2`), `geom2/curve2.rs`, `geom2/line2.rs`, `geom2/polyline2.rs`, `geom3.rs`, `geom3/mesh/outline.rs`, `io/lptf3/comprehensive.rs`, `sensors/camera.rs`, `sensors/camera/pinhole.rs`, `sensors/camera/view_buffer.rs`, `sensors/laser_profile.rs`, `py-engeom/src/ray_casting.rs` |
+| `Ray` | 10 sites, recounted after the `geom2` cleanup: `geom2.rs` (as the public `Ray2`), `geom3.rs`, `geom3/mesh/queries.rs`, `geom3/mesh/outline.rs`, `io/lptf3/comprehensive.rs`, `sensors/camera.rs`, `sensors/camera/pinhole.rs`, `sensors/camera/view_buffer.rs`, `sensors/laser_profile.rs`, `py-engeom/src/ray_casting.rs`. The original count of 12 listed `geom2/curve2.rs`, `geom2/line2.rs` and `geom2/polyline2.rs`, all three now clear of it, and missed `geom3/mesh/queries.rs` |
 | `RayCast`, `RayIntersection` | `geom3/mesh/outline.rs`, `geom3/mesh/queries.rs`, `io/lptf3/comprehensive.rs`, `sensors/camera/view_buffer.rs`, `sensors/laser_profile.rs`, `py-engeom/src/ray_casting.rs` |
 | `PointQuery` | `geom3/mesh/queries.rs`, `geom3/mesh/filtering.rs`, `geom3/mesh/voxelize.rs`, `geom3/mesh/flat_domain.rs` |
 | `PointQueryWithLocation` | `geom3/mesh/queries.rs`, `geom3/mesh/flat_domain.rs`, `geom3/curve3.rs`, `geom2/curve2/queries.rs` |
@@ -113,7 +113,7 @@ today, since the type is dimension-free, but it will read as a mistake during th
 
 | item | files |
 |---|---|
-| `bvh().traverse` with `TraversalAction` and `leaf_data()` | `geom2/polyline2.rs:120`, `geom2/curve2/queries.rs:131`, `geom2/curve2/densities.rs:59`, `geom3/mesh/section.rs:385`, `geom3/mesh/flat_domain.rs:292`, `geom3/mesh/transverse.rs:449` |
+| `bvh().traverse` with `TraversalAction` and `leaf_data()` | `geom2/curve2/queries.rs:110`, `geom2/curve2/densities.rs:59`, `geom3/mesh/section.rs:385`, `geom3/mesh/flat_domain.rs:292`, `geom3/mesh/transverse.rs:449`. `geom2/polyline2.rs:120` was the sixth and has been removed |
 | `bvh().find_best` with a lower-bound heuristic | `geom3/mesh/queries.rs:135` |
 
 `Qbvh` became `Bvh` back in 0.22.0-beta.0, which also removed the `*Visitor` structures in favour of
@@ -212,10 +212,11 @@ test at `nav_structure.rs:507` passes consistently. It would change under a diff
 version, a different `foldhash` version, or any change of hasher, including the one this migration
 performs. The fix is `edges.rs`'s: a `BTreeSet`, and a test asserting the documented order.
 
-## The five contracts that would break silently
+## The contracts that would break silently
 
 These are behaviors `engeom` reads today without asserting anything about. A change in any of them
-compiles and returns wrong geometry.
+compiles and returns wrong geometry. The first five came out of the surface inventory; 6 and 7 were
+found later, while writing the coverage, and are noted as such.
 
 ### 1. The back face ray encoding
 
@@ -408,6 +409,36 @@ Which behavior engeom wants is a real decision: a panic on a `NaN` coordinate is
 from a caller's bad data, and a silent projection onto face 0 is not. Pin the panic now so the
 change is caught, and decide then.
 
+### 7. `ClosestPoints` has two arms that never fire
+
+Also not in the original inventory; found while writing coverage for `geom2/curve2/queries.rs`.
+`Curve2::distance_to_other` asks `closest_points` for the nearest pair with a margin of
+`f64::MAX`, then matches three ways:
+
+```rust
+match pair {
+    ClosestPoints::Disjoint => Ok(f64::MAX),
+    ClosestPoints::Intersecting => Ok(0.0),
+    ClosestPoints::WithinMargin(a, b) => Ok(dist(&a, &b)),
+}
+```
+
+Measured on 0.25.1 against a closed unit square: every pair tried comes back as
+`WithinMargin`, including a curve clear of it, one wholly inside it, one touching its edge, one
+crossing clean through it, one sharing a single vertex, one overlapping along an edge, and the
+same curve twice. Neither `Disjoint` nor `Intersecting` was reachable, which is what the margin
+means: nothing is ever outside `f64::MAX`.
+
+Two things follow. First, the `Disjoint` arm's `f64::MAX` is the dangerous one, because it is not
+an error, it is an absurd distance that a caller would carry forward: if a later parry starts
+reporting `Disjoint` under some internal condition, the failure is silent. Second, a crossing pair
+comes back near zero rather than at zero (1.1e-16 for the case tested), so the `Intersecting` arm
+becoming live would change `distance_to_other` from a small number to a bit-for-bit zero. Only the
+first direction hurts.
+
+`distance_to_other` has no callers anywhere in the workspace, so this is a contract on the public
+API rather than on anything engeom does with it.
+
 ## How the tests are written
 
 Every test added in preparation asserts only on `engeom`'s own API and never names a parry type, a
@@ -438,11 +469,14 @@ migration and both are worth having whether or not it happens:
 Then, back on this branch:
 
 3. This document.
-4. The five contracts above, each tested in the module that owns it.
-5. The modules that are both parry-dependent and thinly tested, worst first: `geom2/polyline2.rs`,
-   `geom3/curve3.rs`, `geom2/curve2/queries.rs`, the `geom3.rs` / `geom2.rs` aliases and `Aabb`,
-   `geom2/hull.rs`, `geom3/mesh/outline.rs`, `geom3/mesh/collisions.rs`,
-   `geom2/curve2/densities.rs`.
+4. Contracts 1 through 5 above, each tested in the module that owns it. Done. Contract 3 is pinned
+   as it stands rather than fixed, and contract 6 is recorded but not yet pinned.
+5. The modules that are both parry-dependent and thinly tested, worst first. `geom2/polyline2.rs`
+   turned out to be removable and is gone, along with `geom2::intersect_rays`, which it was the
+   last caller of. `geom3/curve3.rs` and `geom2/curve2/queries.rs` are done; `Curve3::line`, a
+   parry `Polyline` handed out of the public API with no consumers, was removed with the first.
+   Remaining: the `geom3.rs` / `geom2.rs` aliases and `Aabb`, `geom2/hull.rs`,
+   `geom3/mesh/outline.rs`, `geom3/mesh/collisions.rs`, `geom2/curve2/densities.rs`.
 6. Only then the version bump, the nalgebra bridge, and the conversion shims.
 
 The branch stays on 0.25.1 through step 5, and is merged from `develop` as that moves.

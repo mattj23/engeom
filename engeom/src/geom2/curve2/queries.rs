@@ -169,6 +169,8 @@ mod tests {
     use super::super::tests::*;
     use super::*;
     use crate::Line2;
+    use crate::common::random_geometry::RandomGeometry2;
+    use crate::curve2;
     use crate::geom2::Ray2;
     use approx::assert_relative_eq;
 
@@ -205,6 +207,164 @@ mod tests {
 
         assert_relative_eq!(intersections[0], 0.0, epsilon = 1e-6);
         assert_relative_eq!(intersections[1], 1.0, epsilon = 1e-6);
+    }
+
+    // --- Distance from a point to the curve ---------------------------------------------------
+
+    /// The closest point on the segment `a` to `b`, clamped to its ends, computed directly so
+    /// that it owes nothing to the projection being tested.
+    fn manual_closest_point_on_segment(a: Point2, b: Point2, p: Point2) -> Point2 {
+        let v = b - a;
+        let f = ((p - a).dot(&v) / v.norm_squared()).clamp(0.0, 1.0);
+        a + v * f
+    }
+
+    /// The distance from `p` to the nearest point on any edge of the curve, found by testing
+    /// every edge.
+    fn manual_dist_to_curve(curve: &Curve2, p: Point2) -> f64 {
+        let mut best = f64::MAX;
+        for i in 0..curve.points().len() - 1 {
+            let c = manual_closest_point_on_segment(curve.points()[i], curve.points()[i + 1], p);
+            best = best.min(dist(&c, &p));
+        }
+        best
+    }
+
+    #[test]
+    fn dist_to_point_is_the_distance_to_the_nearest_edge() {
+        let curve = uneven_corner();
+
+        // Off the middle of the long edge, where the answer is the perpendicular distance and
+        // not the distance to either of its vertices
+        assert_relative_eq!(
+            curve.dist_to_point(&Point2::new(2.0, 1.5)),
+            1.5,
+            epsilon = 1e-12
+        );
+
+        // Past the far end, where the nearest thing on the curve is the last vertex rather than
+        // anywhere in an edge's interior
+        assert_relative_eq!(
+            curve.dist_to_point(&Point2::new(4.0, 3.0)),
+            2.0,
+            epsilon = 1e-12
+        );
+
+        // A vertex of the curve is at zero distance from it
+        assert_relative_eq!(
+            curve.dist_to_point(&Point2::new(4.0, 0.0)),
+            0.0,
+            epsilon = 1e-12
+        );
+
+        // Then a sweep over a closed curve against testing every edge, which catches a
+        // projection landing on the wrong edge as well as one landing in the wrong place on the
+        // right edge. A closed curve has an inside, so this covers both sides of the wall.
+        let ring = Curve2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
+        let mut rg = RandomGeometry2::from_seed(7);
+        let aabb = ring.aabb();
+        let center = aabb.center();
+        let reach = aabb.half_extents().max() * 2.0;
+        for _ in 0..2000 {
+            let p = center + rg.vector::<2>(reach);
+            assert_relative_eq!(
+                ring.dist_to_point(&p),
+                manual_dist_to_curve(&ring, p),
+                epsilon = 1e-9
+            );
+
+            // The station's own point has to be the thing that distance was measured to
+            let station = ring.at_closest_to_point(&p);
+            assert_relative_eq!(
+                dist(&station.point(), &p),
+                ring.dist_to_point(&p),
+                epsilon = 1e-9
+            );
+        }
+    }
+
+    // --- Distance between two curves -----------------------------------------------------------
+    //
+    // `distance_to_other` asks the geometry library for the closest pair of points with a margin
+    // of `f64::MAX` and then matches on a three variant answer: a disjoint pair becomes
+    // `f64::MAX`, an intersecting pair becomes zero, and anything else is the measured gap.
+    //
+    // Measured on parry 0.25.1: with that margin, every pair of curves tried comes back as the
+    // measured gap, including curves that cross, touch, share a vertex, overlap along an edge,
+    // or are the same curve. Neither of the other two arms was reachable, so the behavior worth
+    // pinning is the one arm that fires: a real distance, never `f64::MAX`. Note that crossing
+    // curves come back near zero rather than at zero (1.1e-16 for the case below), so a caller
+    // must not test the result against zero for equality.
+
+    #[test]
+    fn distance_to_other_measures_the_gap_between_two_curves() {
+        let unit_square = Curve2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
+
+        // Clear of the square, where the gap runs between a vertex of each
+        let away = curve2!((10, 0), (11, 0)).unwrap();
+        assert_relative_eq!(
+            unit_square.distance_to_other(&away).unwrap(),
+            9.0,
+            epsilon = 1e-12
+        );
+
+        // Wholly inside it. The curves do not touch, so the answer is the gap to the nearest
+        // wall and not zero, which is what tells an enclosed curve apart from an intersecting one
+        let inside =
+            curve2!(tol: 1e-6, closed: true; (0.4, 0.4), (0.6, 0.4), (0.6, 0.6), (0.4, 0.6))
+                .unwrap();
+        assert_relative_eq!(
+            unit_square.distance_to_other(&inside).unwrap(),
+            0.4,
+            epsilon = 1e-12
+        );
+
+        // Starting on the square's own edge
+        let touching = curve2!((1, 0.5), (2, 0.5)).unwrap();
+        assert_relative_eq!(
+            unit_square.distance_to_other(&touching).unwrap(),
+            0.0,
+            epsilon = 1e-12
+        );
+
+        // The same curve twice, and a curve crossing clean through. Both are at zero within
+        // rounding, but the crossing case is not bit for bit zero, so neither is asserted to be
+        assert!(unit_square.distance_to_other(&unit_square).unwrap() < 1e-12);
+        let crossing = curve2!((0.5, -1), (0.5, 2)).unwrap();
+        assert!(unit_square.distance_to_other(&crossing).unwrap() < 1e-12);
+    }
+
+    #[test]
+    fn distance_to_other_always_measures_and_never_reports_a_disjoint_pair() {
+        // The `f64::MAX` arm would be silent: a caller would see an absurd distance rather than
+        // an error. Nothing in engeom can produce it today, and this states that.
+        let unit_square = Curve2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
+
+        let mut rg = RandomGeometry2::from_seed(31);
+        for _ in 0..200 {
+            let other = unit_square.new_transformed_by(&rg.iso2(1000.0));
+
+            let d = unit_square.distance_to_other(&other).unwrap();
+            assert!(d.is_finite(), "distance was not finite");
+            assert!(d < f64::MAX, "distance came back as the disjoint sentinel");
+
+            // Measuring the other way round has to give the same answer
+            let back = other.distance_to_other(&unit_square).unwrap();
+            assert_relative_eq!(d, back, epsilon = 1e-9);
+
+            // The closest pair of their vertices is an upper bound on the gap: the true
+            // closest points can lie inside an edge, but never further apart than two vertices
+            let mut closest_vertex_pair = f64::MAX;
+            for a in unit_square.points() {
+                for b in other.points() {
+                    closest_vertex_pair = closest_vertex_pair.min(dist(a, b));
+                }
+            }
+            assert!(
+                d <= closest_vertex_pair + 1e-9,
+                "{d} exceeds the closest vertex pair at {closest_vertex_pair}"
+            );
+        }
     }
 
     // --- The bounding volume traversal behind the intersection ------------------------------
