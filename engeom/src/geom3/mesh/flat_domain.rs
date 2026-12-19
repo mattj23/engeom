@@ -94,14 +94,13 @@
 //! queries happen.
 
 use super::{Mesh3, MeshSurfPoint};
-use crate::UnitVec3;
 use crate::common::PCoords;
 use crate::common::barycentric::barycentric;
 use crate::common::parry_conv::point_vec2_to_parry;
 use crate::common::{FromParry, ToParry};
 use crate::geom2::Aabb2;
 use crate::raster2::RasterMapping;
-use crate::{Iso3, Point2, Point3, Result, SurfacePoint3, Vector2};
+use crate::{Iso3, Point2, Point3, Result, Vector2};
 use parry2d_f64::partitioning::TraversalAction;
 use parry2d_f64::query::{PointQuery, PointQueryWithLocation};
 use parry2d_f64::shape::TriMesh;
@@ -219,17 +218,14 @@ impl<'a> FlatDomain<'a> {
         let point = Point3::from(point.coords());
         let point = transform.map_or(point, |t| t * point);
 
-        let (prj, face_index, loc) = self
+        let mp = self
             .mesh
-            .project_with_tol(&point, max_dist, max_angle, None)?;
-        let bc = loc.barycentric_coordinates()?;
-        let normal = UnitVec3::from_parry(self.mesh.shape.triangle(face_index).normal()?);
+            .surface_closest_facing(&point, max_dist, max_angle, None)?;
 
         let flat = self
-            .flat_at(face_index, bc)
-            .expect("project_with_tol returns a face index of this mesh");
-        let depth =
-            SurfacePoint3::new(Point3::from_parry(prj.point), normal).scalar_projection(&point);
+            .flat_at(mp.face_index, mp.bc)
+            .expect("surface_closest_facing returns a face index of this mesh");
+        let depth = mp.sp.scalar_projection(&point);
         Some((flat, depth))
     }
 

@@ -104,32 +104,23 @@ impl Mesh3 {
     /// If no face of the mesh has a normal, there is no surface point to return.
     pub fn surface_closest_to(&self, point: &impl PCoords<3>) -> MeshSurfPoint {
         let point = Point3::from(point.coords());
-        let (projection, (tri_id, location), normal) = self
-            .project_onto_face_with_normal(&point, f64::MAX)
-            .expect("surface_closest_to: no face of the mesh has a normal");
-        let sp = SurfacePoint3::new(Point3::from_parry(projection.point), normal);
-        let bc = location
-            .barycentric_coordinates()
-            .expect("Barycentric coordinates should be valid");
-
-        MeshSurfPoint {
-            face_index: tri_id,
-            bc,
-            sp,
-        }
+        self.project_onto_face_with_normal(&point, f64::MAX)
+            .expect("surface_closest_to: no face of the mesh has a normal")
     }
 
-    /// Project a point onto the closest face which has a normal, within `max_dist`, returning the
-    /// projection, the face and location on it, and the face's normal.
+    /// Project a point onto the closest face which has a normal, within `max_dist`.
     ///
     /// The ordinary query runs first. Only if the face it finds has no normal does a second search
     /// of the bounding volume tree run, which rejects such faces as it goes, so it still finds the
     /// closest qualifying face rather than searching outward from the first answer.
+    ///
+    /// This is the one place the three surface projections share, so all three agree on what a
+    /// projection is and on which faces are eligible to receive one.
     fn project_onto_face_with_normal(
         &self,
         point: &Point3,
         max_dist: f64,
-    ) -> Option<(PointProjection, (u32, TrianglePointLocation), UnitVec3)> {
+    ) -> Option<MeshSurfPoint> {
         let (projection, (tri_id, location)) = self
             .shape
             .project_local_point_and_get_location_with_max_dist(
@@ -138,7 +129,12 @@ impl Mesh3 {
                 max_dist,
             )?;
         if let Some(normal) = self.shape.triangle(tri_id).normal() {
-            return Some((projection, (tri_id, location), UnitVec3::from_parry(normal)));
+            return Some(surf_point_of(
+                projection,
+                tri_id,
+                location,
+                UnitVec3::from_parry(normal),
+            ));
         }
 
         let (tri_id, (_, (projection, location, normal))) = self.shape.bvh().find_best(
@@ -153,7 +149,7 @@ impl Mesh3 {
                 Some((cost, (projection, location, normal)))
             },
         )?;
-        Some((projection, (tri_id, location), normal))
+        Some(surf_point_of(projection, tri_id, location, normal))
     }
 
     /// Find the closest point on the mesh surface to the specified point.
@@ -177,37 +173,36 @@ impl Mesh3 {
         Point3::from_parry(result.point)
     }
 
-    /// Projects a test point onto the mesh and returns the projection only if the mesh lies within
-    /// `max_dist` of the point.
+    /// Find the closest point on the mesh surface to the specified point, if the surface comes
+    /// within `max_dist` of it.
     ///
-    /// Unlike `project_with_tol`, no angle test is applied, so a point beyond the boundary of an
-    /// open mesh that projects onto an edge or a vertex is still returned.
+    /// This is `surface_closest_to` with a search bound: a point further than `max_dist` from the
+    /// mesh gets `None` rather than an answer. Unlike `surface_closest_facing` no angle test is
+    /// applied, so a point beyond the boundary of an open mesh that projects onto an edge or a
+    /// vertex is still returned.
+    ///
+    /// As in `surface_closest_to`, faces with no normal are skipped: the projection is onto the
+    /// closest face that has one, so a degenerate face near the point does not take the answer.
     ///
     /// # Arguments
     ///
     /// * `point`: the test point to project onto the mesh
     /// * `max_dist`: the maximum search distance from the test point to find a projection
     ///
-    /// returns: Option<(PointProjection, u32, TrianglePointLocation)>, holding the projection,
-    /// the index of the face it landed on, and where on that face it landed
-    pub fn project_with_max_dist(
+    /// returns: `Option<MeshSurfPoint>`
+    pub fn surface_closest_within(
         &self,
         point: &impl PCoords<3>,
         max_dist: f64,
-    ) -> Option<(PointProjection, u32, TrianglePointLocation)> {
+    ) -> Option<MeshSurfPoint> {
         let point = Point3::from(point.coords());
-        self.shape
-            .project_local_point_and_get_location_with_max_dist(
-                &point.to_parry(),
-                self.is_solid,
-                max_dist,
-            )
-            .map(|(prj, (id, loc))| (prj, id, loc))
+        self.project_onto_face_with_normal(&point, max_dist)
     }
 
-    /// Given a test point, return its projection onto the mesh *if and only if* it is within the
-    /// given distance tolerance from the mesh and the angle between the normal of the triangle and
-    /// the +/- vector from the triangle to the point is less than the given angle tolerance.
+    /// Find the closest point on the mesh surface to the specified point *if and only if* the
+    /// surface comes within `max_dist` of it and the face it lands on faces the point, meaning
+    /// that the angle between the face normal and the +/- vector from the face to the point is
+    /// less than `max_angle`.
     ///
     /// When a test point projects onto to the face of a triangle, the vector from the triangle
     /// point to the test point will be parallel to the triangle normal, by definition.  The angle
@@ -231,14 +226,14 @@ impl Mesh3 {
     /// * `transform`: an optional transform to apply to the test point before projecting it onto
     ///   the mesh
     ///
-    /// returns: Option<(PointProjection, u32, TrianglePointLocation)>
-    pub fn project_with_tol(
+    /// returns: `Option<MeshSurfPoint>`
+    pub fn surface_closest_facing(
         &self,
         point: &impl PCoords<3>,
         max_dist: f64,
         max_angle: f64,
         transform: Option<&Iso3>,
-    ) -> Option<(PointProjection, u32, TrianglePointLocation)> {
+    ) -> Option<MeshSurfPoint> {
         let point = Point3::from(point.coords());
         let point = if let Some(transform) = transform {
             transform * point
@@ -246,14 +241,14 @@ impl Mesh3 {
             point
         };
 
-        let (prj, (id, loc), normal) = self.project_onto_face_with_normal(&point, max_dist)?;
-        let local = point - Point3::from_parry(prj.point);
+        let mp = self.project_onto_face_with_normal(&point, max_dist)?;
+        let local = point - mp.sp.point;
         // At rounding level the offset has no meaningful direction, so the angle test is
         // skipped rather than allowed to reject a point which is on the surface.
         let on_surface = local.norm() <= 1.0e-12 * point.coords.norm().max(1.0);
-        let angle = normal.angle(&local).abs();
+        let angle = mp.sp.normal.angle(&local).abs();
         if on_surface || angle < max_angle || angle > PI - max_angle {
-            Some((prj, id, loc))
+            Some(mp)
         } else {
             None
         }
@@ -286,7 +281,7 @@ impl Mesh3 {
         let keep: Vec<bool> = points
             .par_iter()
             .map(|p| {
-                self.project_with_tol(p, max_dist, max_angle, transform)
+                self.surface_closest_facing(p, max_dist, max_angle, transform)
                     .is_some()
             })
             .collect();
@@ -404,6 +399,26 @@ impl Mesh3 {
     }
 }
 
+/// Assemble a `MeshSurfPoint` from what a parry projection reports.
+///
+/// The barycentric coordinates are `None` only for `TrianglePointLocation::OnSolid`, which
+/// requires the solid test to have fired. It never does: see the `is_solid` contract recorded in
+/// `PARRY_MIGRATION.md` and pinned by the tests below.
+fn surf_point_of(
+    projection: PointProjection,
+    face_index: u32,
+    location: TrianglePointLocation,
+    normal: UnitVec3,
+) -> MeshSurfPoint {
+    MeshSurfPoint {
+        face_index,
+        bc: location
+            .barycentric_coordinates()
+            .expect("Barycentric coordinates should be valid"),
+        sp: SurfacePoint3::new(Point3::from_parry(projection.point), normal),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -483,19 +498,40 @@ mod tests {
     }
 
     #[test]
-    fn project_with_tol_projects_past_a_face_with_no_normal() {
+    fn surface_closest_facing_projects_past_a_face_with_no_normal() {
         // The sliver is 0.05 from the query, the square 0.15; within 0.2 the square is found
         // rather than the point being rejected because the sliver has no normal
         let mesh = square_with_floating_sliver();
         let query = Point3::new(0.55, 0.5, 0.15);
-        let (prj, id, _) = mesh
-            .project_with_tol(&query, 0.2, 0.1, None)
+        let mp = mesh
+            .surface_closest_facing(&query, 0.2, 0.1, None)
             .expect("projected onto the square");
-        assert!(id < 2, "face {id}");
-        assert_relative_eq!(prj.point, Point3::new(0.55, 0.5, 0.0), epsilon = 1.0e-12);
+        assert!(mp.face_index < 2, "face {}", mp.face_index);
+        assert_relative_eq!(mp.sp.point, Point3::new(0.55, 0.5, 0.0), epsilon = 1.0e-12);
 
         // Within 0.1 only the sliver is in reach, so there is nothing to project onto
-        assert!(mesh.project_with_tol(&query, 0.1, 0.1, None).is_none());
+        assert!(
+            mesh.surface_closest_facing(&query, 0.1, 0.1, None)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn surface_closest_within_projects_past_a_face_with_no_normal() {
+        // The sibling of the test above, and the reason the two share one search: a bounded
+        // projection with no angle test still has to answer with a face that has a normal,
+        // because its answer is a surface point and a surface point has a direction.
+        let mesh = square_with_floating_sliver();
+        let query = Point3::new(0.55, 0.5, 0.15);
+        let mp = mesh
+            .surface_closest_within(&query, 0.2)
+            .expect("projected onto the square");
+        assert!(mp.face_index < 2, "face {}", mp.face_index);
+        assert_relative_eq!(mp.sp.point, Point3::new(0.55, 0.5, 0.0), epsilon = 1.0e-12);
+        assert_relative_eq!(mp.sp.normal.into_inner(), Vector3::z(), epsilon = 1.0e-12);
+
+        // Within 0.1 only the sliver is in reach, so there is nothing to project onto
+        assert!(mesh.surface_closest_within(&query, 0.1).is_none());
     }
 
     #[test]
@@ -518,35 +554,53 @@ mod tests {
         Mesh3::create_box(2.0, 2.0, 2.0, false)
     }
 
+    /// The barycentric coordinates sorted ascending, which is what tells a projection onto the
+    /// interior of a face from one onto an edge or a vertex without naming which corner or side
+    /// it landed on. Three positive values is the interior, one zero is an edge, and two zeros
+    /// with a one is a vertex.
+    fn sorted_bc(mp: &MeshSurfPoint) -> [f64; 3] {
+        let mut bc = mp.bc;
+        bc.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        bc
+    }
+
     #[test]
-    fn project_with_max_dist_face_edge_vertex() {
+    fn surface_closest_within_lands_on_a_face_an_edge_or_a_vertex() {
         let mesh = box2();
 
-        let (prj, _, loc) = mesh
-            .project_with_max_dist(&Point3::new(1.5, 0.1, 0.2), 0.6)
+        // Square onto the interior of a face.
+        let mp = mesh
+            .surface_closest_within(&Point3::new(1.5, 0.1, 0.2), 0.6)
             .unwrap();
-        assert_relative_eq!(prj.point, Point3::new(1.0, 0.1, 0.2), epsilon = 1e-12);
-        assert!(matches!(loc, TrianglePointLocation::OnFace(..)));
+        assert_relative_eq!(mp.sp.point, Point3::new(1.0, 0.1, 0.2), epsilon = 1e-12);
+        let bc = sorted_bc(&mp);
+        assert!(bc[0] > 0.0, "interior of a face, but bc is {bc:?}");
         assert!(
-            mesh.project_with_max_dist(&Point3::new(1.5, 0.1, 0.2), 0.4)
+            mesh.surface_closest_within(&Point3::new(1.5, 0.1, 0.2), 0.4)
                 .is_none()
         );
 
-        // Off the side of an edge.
-        let (prj, id, _) = mesh
-            .project_with_max_dist(&Point3::new(1.3, 1.3, 0.2), 0.5)
+        // Off the side of an edge, which the two faces meeting there share.
+        let mp = mesh
+            .surface_closest_within(&Point3::new(1.3, 1.3, 0.2), 0.5)
             .unwrap();
-        assert_relative_eq!(prj.point, Point3::new(1.0, 1.0, 0.2), epsilon = 1e-12);
-        assert!((id as usize) < mesh.faces().len());
+        assert_relative_eq!(mp.sp.point, Point3::new(1.0, 1.0, 0.2), epsilon = 1e-12);
+        assert!((mp.face_index as usize) < mesh.faces().len());
+        let bc = sorted_bc(&mp);
+        assert_relative_eq!(bc[0], 0.0, epsilon = 1e-12);
+        assert!(bc[1] > 0.0, "an edge, not a vertex, but bc is {bc:?}");
 
         // Off a corner.
-        let (prj, _, loc) = mesh
-            .project_with_max_dist(&Point3::new(1.2, 1.2, 1.2), 0.4)
+        let mp = mesh
+            .surface_closest_within(&Point3::new(1.2, 1.2, 1.2), 0.4)
             .unwrap();
-        assert_relative_eq!(prj.point, Point3::new(1.0, 1.0, 1.0), epsilon = 1e-12);
-        assert!(matches!(loc, TrianglePointLocation::OnVertex(..)));
+        assert_relative_eq!(mp.sp.point, Point3::new(1.0, 1.0, 1.0), epsilon = 1e-12);
+        let bc = sorted_bc(&mp);
+        assert_relative_eq!(bc[0], 0.0, epsilon = 1e-12);
+        assert_relative_eq!(bc[1], 0.0, epsilon = 1e-12);
+        assert_relative_eq!(bc[2], 1.0, epsilon = 1e-12);
         assert!(
-            mesh.project_with_max_dist(&Point3::new(1.2, 1.2, 1.2), 0.3)
+            mesh.surface_closest_within(&Point3::new(1.2, 1.2, 1.2), 0.3)
                 .is_none()
         );
     }
@@ -630,7 +684,7 @@ mod tests {
                 .iter()
                 .enumerate()
                 .filter(|(_, p)| {
-                    mesh.project_with_tol(*p, max_dist, angle, transform)
+                    mesh.surface_closest_facing(*p, max_dist, angle, transform)
                         .is_some()
                 })
                 .map(|(i, _)| i)
@@ -750,40 +804,45 @@ mod tests {
     }
 
     #[test]
-    fn project_with_tol_accepts_the_surface_and_rejects_beyond_the_edge() {
+    fn surface_closest_facing_accepts_the_surface_and_rejects_beyond_the_edge() {
         let mesh = Mesh3::create_box(2.0, 2.0, 2.0, false);
         let max_angle = std::f64::consts::PI / 4.0;
 
         // Above a face, within distance.
-        let (prj, _, _) = mesh
-            .project_with_tol(&Point3::new(0.3, -0.2, 1.05), 0.1, max_angle, None)
+        let mp = mesh
+            .surface_closest_facing(&Point3::new(0.3, -0.2, 1.05), 0.1, max_angle, None)
             .expect("above the +z face");
-        assert_relative_eq!(prj.point, Point3::new(0.3, -0.2, 1.0), epsilon = 1e-12);
+        assert_relative_eq!(mp.sp.point, Point3::new(0.3, -0.2, 1.0), epsilon = 1e-12);
 
         // On the face itself, where the offset from the projection is rounding noise.
         assert!(
-            mesh.project_with_tol(&Point3::new(0.3, -0.2, 1.0), 0.1, max_angle, None)
+            mesh.surface_closest_facing(&Point3::new(0.3, -0.2, 1.0), 0.1, max_angle, None)
                 .is_some()
         );
 
         // Too far away.
         assert!(
-            mesh.project_with_tol(&Point3::new(0.3, -0.2, 1.2), 0.1, max_angle, None)
+            mesh.surface_closest_facing(&Point3::new(0.3, -0.2, 1.2), 0.1, max_angle, None)
                 .is_none()
         );
 
         // Off the edge of the box at the height of the +z face: the projection lands on the edge
         // at a right angle to both adjacent normals.
         assert!(
-            mesh.project_with_tol(&Point3::new(1.05, -0.2, 1.05), 0.2, max_angle, None)
+            mesh.surface_closest_facing(&Point3::new(1.05, -0.2, 1.05), 0.2, max_angle, None)
                 .is_none()
         );
 
         // A transform moves the point before projecting.
         let shift = Iso3::translation(0.0, 0.0, -0.5);
         assert!(
-            mesh.project_with_tol(&Point3::new(0.3, -0.2, 1.55), 0.1, max_angle, Some(&shift))
-                .is_some()
+            mesh.surface_closest_facing(
+                &Point3::new(0.3, -0.2, 1.55),
+                0.1,
+                max_angle,
+                Some(&shift)
+            )
+            .is_some()
         );
     }
 
@@ -1219,24 +1278,26 @@ mod tests {
             format!("{} {:?} {:?}", surf.face_index, surf.sp.point, surf.bc),
             format!(
                 "{:?}",
-                mesh.project_with_max_dist(&p, 0.1).map(|(prj, i, _)| (
-                    prj.point,
-                    prj.is_inside,
-                    i
+                mesh.surface_closest_within(&p, 0.1).map(|m| (
+                    m.sp.point,
+                    m.sp.normal,
+                    m.face_index,
+                    m.bc
                 ))
             ),
             format!(
                 "{:?}",
-                mesh.project_with_max_dist(&p, f64::MAX).map(|(prj, i, _)| (
-                    prj.point,
-                    prj.is_inside,
-                    i
+                mesh.surface_closest_within(&p, f64::MAX).map(|m| (
+                    m.sp.point,
+                    m.sp.normal,
+                    m.face_index,
+                    m.bc
                 ))
             ),
             format!(
                 "{:?}",
-                mesh.project_with_tol(&p, f64::MAX, 0.8, None)
-                    .map(|(prj, i, _)| (prj.point, prj.is_inside, i))
+                mesh.surface_closest_facing(&p, f64::MAX, 0.8, None)
+                    .map(|m| (m.sp.point, m.sp.normal, m.face_index, m.bc))
             ),
         ]
     }
@@ -1269,13 +1330,16 @@ mod tests {
             epsilon = 1.0e-12
         );
 
-        // And the projection does not claim the point is inside, on a mesh that encloses it
-        let (prj, _, _) = mesh.project_with_max_dist(&inside, f64::MAX).unwrap();
-        assert!(!prj.is_inside);
+        // And the bounded projection lands on the wall rather than on the point itself, on a
+        // mesh that encloses it. `PointProjection::is_inside`, always false, used to be the direct
+        // witness here; it left the public API with the parry types, and the position says the
+        // same thing.
+        let mp = mesh.surface_closest_within(&inside, f64::MAX).unwrap();
+        assert_relative_eq!(mp.sp.point, Point3::new(0.1, -0.2, 1.0), epsilon = 1.0e-12);
 
         // A search shorter than the wall distance finds nothing, where a solid mesh that honored
         // the flag would report the point itself at zero distance
-        assert!(mesh.project_with_max_dist(&inside, 0.1).is_none());
+        assert!(mesh.surface_closest_within(&inside, 0.1).is_none());
     }
 
     // --- A non-finite query point ------------------------------------------------------------
@@ -1343,12 +1407,13 @@ mod tests {
 
         for point in non_finite_points() {
             assert!(
-                mesh.project_with_max_dist(&point, 1.0).is_none(),
-                "project_with_max_dist answered for {point:?}"
+                mesh.surface_closest_within(&point, 1.0).is_none(),
+                "surface_closest_within answered for {point:?}"
             );
             assert!(
-                mesh.project_with_tol(&point, 1.0, 1.0, None).is_none(),
-                "project_with_tol answered for {point:?}"
+                mesh.surface_closest_facing(&point, 1.0, 1.0, None)
+                    .is_none(),
+                "surface_closest_facing answered for {point:?}"
             );
         }
     }

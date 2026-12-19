@@ -280,17 +280,23 @@ through `at_length` at points chosen to stay off the vertices.
 
 ### 3. `is_solid`, which does nothing
 
-Threaded into every `project_local_point_and_get_location` call in `geom3/mesh/queries.rs` (lines
-33, 76, 130, 142, 167, 191) and never tested as a behavior. Parry documents it as controlling
+Threaded into every `project_local_point_and_get_location` call in `geom3/mesh/queries.rs` and
+never tested as a behavior. Parry documents it as controlling
 whether a point inside a closed shape projects to itself or to the surface, and it sets
 `PointProjection::is_inside`. 0.30.2 fixed "point projection on degenerate triangles reporting the
 point as inside," which is evidence this area moves.
 
 **Measured: the flag changes nothing.** On a 2x2x2 box, a point at `(0.1, -0.2, 0.3)` gives
 identical answers from `distance_closest_to` (0.7), `point_closest_to`, `face_closest_to`,
-`surface_closest_to`, `project_with_max_dist` and `project_with_tol` whether or not the mesh was
-built solid, and the projection reports `is_inside: false` either way. Parry's own
+`surface_closest_to`, `surface_closest_within` and `surface_closest_facing` whether or not the
+mesh was built solid, and the projection reported `is_inside: false` either way. Parry's own
 `contains_local_point` returns false at the center of that box.
+
+`is_inside` is no longer observable from engeom: the two bounded projections used to hand out
+parry's `PointProjection` and now return a `MeshSurfPoint`, which has no such field because the
+field is structurally always false. What the test asserts instead is that the bounded projection
+lands on the wall rather than on the point, which says the same thing. When the flag is fixed, the
+question "is this point inside" wants a query of its own rather than a field on a projection.
 
 Two independent reasons, both of which have to be fixed for the documented behavior to appear:
 
@@ -417,8 +423,8 @@ Measured on 0.25.1, with both a `NaN` and an infinite coordinate, which behave a
 | `Mesh3::point_closest_to` | panics |
 | `Mesh3::face_closest_to` | panics |
 | `Mesh3::surface_closest_to` | panics |
-| `Mesh3::project_with_max_dist` | `None` |
-| `Mesh3::project_with_tol` | `None` |
+| `Mesh3::surface_closest_within` | `None` |
+| `Mesh3::surface_closest_facing` | `None` |
 | `Curve2::dist_to_point`, `Curve2::at_closest_to_point` | panics |
 | `Curve3::dist_to_point`, `Curve3::at_closest_to_point` | panics |
 
@@ -479,8 +485,11 @@ Tests live in-module under `#[cfg(test)]`, matching the rest of the crate. Fixtu
 `engeom/src/lib.rs` (`stanford_bun_2/3/4`, `engine_blade`, `airfoil_curve`) and seeded generators
 from `engeom/src/common/random_geometry.rs`.
 
-A small number of existing tests do reach into parry, for instance `geom3/mesh/queries.rs:560,578`
-matching on `TrianglePointLocation`. They are left alone for now and revisited during the migration.
+A small number of existing tests did reach into parry, for instance the two in
+`geom3/mesh/queries.rs` matching on `TrianglePointLocation`. They were revisited during the
+migration: the two bounded projections stopped returning parry's types, so the face/edge/vertex
+distinction those tests asserted is now read off the barycentric coordinates the projection carries,
+which is engeom's own data.
 
 ## Order of work
 

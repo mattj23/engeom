@@ -8,7 +8,7 @@ use crate::geom3::mesh::MeshData3;
 use crate::geom3::mesh::algorithms::subsets::{compact_by_masks, compute_unique_point_mask};
 use crate::geom3::mesh::nav_structure::MeshNav;
 use crate::geom3::mesh::patches::PatchFilter;
-use crate::{Mesh3, Point3, SelectOp, Selection, SurfacePoint3, UnitVec3, Vector3};
+use crate::{Mesh3, Point3, SelectOp, Selection, UnitVec3, Vector3};
 use crate::{Plane3, Result};
 use parry3d_f64::query::PointQuery;
 use std::f64::consts::PI;
@@ -682,15 +682,14 @@ impl<'a> MeshNearCheck<'a> {
         } else {
             let p = self.this_mesh.points()[vertex_index as usize];
 
-            let is_ok = if let Some((prj, ri, _loc)) =
-                self.ref_mesh.project_with_max_dist(&p, self.distance_tol)
+            let is_ok = if let Some(rsp) = self
+                .ref_mesh
+                .surface_closest_within(&p, self.distance_tol)
+                .map(|mp| mp.sp)
             {
                 if self.planar_tol.is_none() && self.angle_tol.is_none() {
                     true
-                } else if let Some(rn) = self.ref_mesh.shape.triangle(ri).normal() {
-                    // We need to get the normal of the reference triangle
-                    let rsp = SurfacePoint3::new(prj.point, rn);
-
+                } else {
                     let check_planar = if let Some(planar_tol) = self.planar_tol {
                         rsp.planar_distance(&p) <= planar_tol
                     } else {
@@ -699,7 +698,7 @@ impl<'a> MeshNearCheck<'a> {
 
                     let check_angle = if let Some(angle_tol) = self.angle_tol {
                         if let Some(face_normal) = face_normal {
-                            face_normal.angle(&rn) <= angle_tol
+                            face_normal.angle(&rsp.normal) <= angle_tol
                         } else {
                             // No face normal, so we can't check the angle, assume it's bad?
                             false
@@ -709,8 +708,6 @@ impl<'a> MeshNearCheck<'a> {
                     };
 
                     check_planar && check_angle
-                } else {
-                    false
                 }
             } else {
                 false
