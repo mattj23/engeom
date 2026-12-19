@@ -27,7 +27,10 @@ pub type Vector2 = parry2d_f64::na::Vector2<f64>;
 pub type UnitVec2 = parry2d_f64::na::Unit<Vector2>;
 pub type Iso2 = parry2d_f64::na::Isometry2<f64>;
 pub type SvdBasis2 = SvdBasis<2>;
-pub type Ray2 = parry2d_f64::query::Ray;
+/// A half-infinite line in 2D space, starting at an origin and extending in a direction.
+///
+/// This is one of `engeom`'s 2D geometric primitives.
+pub type Ray2 = crate::common::ray::Ray<2>;
 pub type Align2 = crate::common::align::Alignment<UnitComplex<f64>, 2>;
 pub type AlignOutcome2 = crate::common::align::AlignOutcome<UnitComplex<f64>, 2>;
 pub type MultiOutcome2 = crate::common::align::MultiOutcome<UnitComplex<f64>, 2>;

@@ -35,6 +35,7 @@
 
 use super::faces::face_points;
 use crate::common::IndexMask;
+use crate::common::ToParry;
 use crate::geom3::Aabb3;
 use crate::{Point3, Result};
 use parry3d_f64::query::details::intersection_test_aabb_triangle;
@@ -92,7 +93,7 @@ pub fn compute_face_mask_in_aabb(
             (_, true) => false,
             (0, false) => {
                 let triangle = Triangle::new(corners[0], corners[1], corners[2]);
-                intersection_test_aabb_triangle(aabb, &triangle)
+                intersection_test_aabb_triangle(&aabb.to_parry(), &triangle)
             }
             (_, false) => true,
         };

@@ -1,3 +1,4 @@
+use crate::common::ToEngeom;
 use crate::common::domain_window::DomainWindowIter;
 use crate::common::points::{dist, ramer_douglas_peucker};
 use crate::errors::InvalidGeometry;
@@ -101,7 +102,7 @@ impl Curve3 {
 
     /// Returns the axis-aligned bounding box enclosing all curve vertices.
     pub fn aabb(&self) -> Aabb3 {
-        self.line.local_aabb()
+        self.line.local_aabb().to_engeom()
     }
 
     pub fn new_transformed_by(&self, iso: &Iso3) -> Self {

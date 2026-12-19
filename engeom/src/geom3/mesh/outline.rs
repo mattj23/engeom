@@ -1,12 +1,14 @@
 //! This module exists to help generate a visual outline of a mesh
 
 use super::Mesh3;
+use crate::common::ToParry;
 use crate::common::hash::{HashMap, HashSet};
 use crate::common::points::{fill_gaps, mid_point};
+use crate::geom3::Ray3;
 use crate::geom3::mesh::algorithms;
 use crate::geom3::mesh::edges::{edge_key, naive_edges, unique_edges};
 use crate::{Point3, Result, UnitVec3, Vector3};
-use parry3d_f64::query::{Ray, RayCast};
+use parry3d_f64::query::RayCast;
 use std::f64::consts::PI;
 type CEdgeTypes = (HashSet<[u32; 2]>, HashMap<[u32; 2], [u32; 2]>);
 
@@ -243,9 +245,9 @@ impl Mesh3 {
                     continue;
                 }
 
-                let ray = Ray::new(m + toward_eye.into_inner() * params.eps, *toward_eye);
+                let ray = Ray3::new(m + toward_eye.into_inner() * params.eps, *toward_eye);
 
-                if self.shape.intersects_local_ray(&ray, limit) {
+                if self.shape.intersects_local_ray(&ray.to_parry(), limit) {
                     edges.push((*p0, *p1, 1))
                 } else {
                     edges.push((*p0, *p1, 0))

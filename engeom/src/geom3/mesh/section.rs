@@ -8,6 +8,7 @@
 //! connected runs. [`Mesh3::section_with_plane`] is the public composition of the two.
 
 use super::Mesh3;
+use crate::common::ToEngeom;
 use crate::common::hash::{HashMap, HashSet};
 use crate::geom2::CurveGroup2;
 use crate::geom3::Aabb3;
@@ -383,7 +384,7 @@ fn edge_intersection(a: &Point3, b: &Point3, plane: &Plane3) -> Option<Point3> {
 fn candidate_faces(shape: &TriMesh, plane: &Plane3, faces: Option<&IndexMask>) -> Vec<u32> {
     let mut candidates = Vec::new();
     shape.bvh().traverse(|node| {
-        if !aabb_plane(&node.aabb(), plane) {
+        if !aabb_plane(&node.aabb().to_engeom(), plane) {
             return TraversalAction::Prune;
         }
 

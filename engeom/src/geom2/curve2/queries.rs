@@ -1,3 +1,4 @@
+use crate::common::ToEngeom;
 use crate::common::points::{dist, max_point_in_direction};
 use crate::common::{Intersection, PCoords};
 use crate::geom2::line2::slab_method2;
@@ -112,7 +113,7 @@ impl Curve2 {
                 candidates.push(data)
             };
 
-            if !slab_method2(&node.aabb(), &line.origin(), &r_inv) {
+            if !slab_method2(&node.aabb().to_engeom(), &line.origin(), &r_inv) {
                 TraversalAction::Prune
             } else {
                 TraversalAction::Continue

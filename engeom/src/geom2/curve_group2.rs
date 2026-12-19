@@ -6,7 +6,6 @@ use crate::common::points::dist;
 use crate::geom2::curve2::CurveStation2;
 use crate::geom2::{Aabb2, Curve2, Iso2};
 use crate::io::{read_tc_curves2_file, write_tc_curves2_file};
-use parry2d_f64::bounding_volume::BoundingVolume;
 use std::path::Path;
 
 /// A `CurveGroup2` is a collection of disjoint `Curve2` polylines treated as a single rigid

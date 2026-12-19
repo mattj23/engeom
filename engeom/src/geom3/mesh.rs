@@ -25,7 +25,9 @@ mod transverse;
 mod view;
 pub mod voxelize;
 
+use crate::common::ToEngeom;
 use crate::common::{IndexMask, PCoords};
+use crate::geom3::Aabb3;
 use crate::geom3::attributes3::{FaceAttrSet3, PointAttrSet3};
 use crate::na::SVector;
 use crate::{Iso3, Point2, Point3, Result, SurfacePoint3, UnitVec3, Vector3};
@@ -36,7 +38,6 @@ pub use editor::{EditReport, MeshEditor};
 pub use flat_domain::FlatDomain;
 pub use measurement::SurfaceDeviation;
 pub use nav_structure::MeshNav;
-use parry3d_f64::bounding_volume::Aabb;
 use parry3d_f64::shape::{TriMesh, TriMeshFlags};
 use parry3d_f64::transformation;
 pub use patches::{PatchFilter, PatchLabels, PatchStats};
@@ -148,8 +149,8 @@ pub struct Mesh3 {
 
 impl Mesh3 {
     /// Get a reference to the AABB of the underlying mesh in the local coordinate system.
-    pub fn aabb(&self) -> Aabb {
-        self.shape.local_aabb()
+    pub fn aabb(&self) -> Aabb3 {
+        self.shape.local_aabb().to_engeom()
     }
 
     /// Gets a reference to the underlying `TriMesh` object to provide direct access to

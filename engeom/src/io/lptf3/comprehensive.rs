@@ -1,9 +1,11 @@
+use crate::common::ToParry;
 use crate::common::{DiscreteDomain, IndexMask};
+use crate::geom3::Ray3;
 use crate::io::lptf3::{Lptf3Loader, Lptf3UncertaintyModel};
 use crate::io::{Lptf3DsParams, Lptf3Load, load_lptf3_mesh_data};
 use crate::sensors::LaserProfileGeom;
 use crate::{Mesh3, Point3, PointCloud3, Result, SurfacePoint3, UnitVec3};
-use parry3d_f64::query::{Ray, RayCast};
+use parry3d_f64::query::RayCast;
 use rayon::prelude::*;
 use std::path::Path;
 
@@ -139,8 +141,10 @@ pub fn load_lptf3_comprehensive(
                 if let Some((geom, Some(offset))) = sensor {
                     let detector = Point3::new(0.0, frame.y_pos + geom.detector_y, geom.detector_z);
                     let ray_point = SurfacePoint3::new_normalize(p, detector - p).shifted(offset);
-                    let ray = Ray::from(&ray_point);
-                    let intersect = mesh.tri_mesh().cast_local_ray(&ray, f64::INFINITY, false);
+                    let ray = Ray3::from(&ray_point);
+                    let intersect =
+                        mesh.tri_mesh()
+                            .cast_local_ray(&ray.to_parry(), f64::INFINITY, false);
                     if intersect.is_some() {
                         continue;
                     }

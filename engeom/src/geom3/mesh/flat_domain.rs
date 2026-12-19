@@ -95,6 +95,7 @@
 
 use super::{Mesh3, MeshSurfPoint};
 use crate::common::PCoords;
+use crate::common::ToEngeom;
 use crate::common::barycentric::barycentric;
 use crate::geom2::Aabb2;
 use crate::raster2::RasterMapping;
@@ -138,7 +139,7 @@ impl<'a> FlatDomain<'a> {
 
     /// The bounding box of the flat domain.
     pub fn bounds(&self) -> Aabb2 {
-        self.flat.local_aabb()
+        self.flat.local_aabb().to_engeom()
     }
 
     /// The flat position of a location on the surface given by a face and barycentric

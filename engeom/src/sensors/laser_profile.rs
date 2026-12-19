@@ -7,10 +7,12 @@
 //! and the Keyence LJ series.
 
 use crate::SurfacePoint3;
+use crate::common::ToParry;
+use crate::geom3::Ray3;
 use crate::na::Translation3;
 use crate::sensors::SimulatedPointSensor;
 use crate::{Iso3, Mesh3, Point3, PointCloud3, UnitVec3, Vector3};
-use parry3d_f64::query::{Ray, RayCast};
+use parry3d_f64::query::RayCast;
 use std::f64::consts::PI;
 
 /// How far past edge-on (as the cosine of the angle between a normal and the direction to the
@@ -295,11 +297,11 @@ impl LaserProfile {
 //     }
 // }
 //
-fn obstruction_limit(obstruction: Option<&Mesh3>, ray: &Ray, iso: &Iso3) -> f64 {
+fn obstruction_limit(obstruction: Option<&Mesh3>, ray: &Ray3, iso: &Iso3) -> f64 {
     obstruction
         .map(|ob| {
             ob.tri_mesh()
-                .cast_ray(iso, ray, f64::MAX, false)
+                .cast_ray(iso, &ray.to_parry(), f64::MAX, false)
                 .unwrap_or(f64::MAX)
         })
         .unwrap_or(f64::MAX)
@@ -323,7 +325,7 @@ impl SimulatedPointSensor for LaserProfile {
         for i in 0..self.resolution {
             let focus = Point3::new(i as f64 * spacing - self.volume_width / 2.0, 0.0, 0.0);
             let surf_point = SurfacePoint3::new_normalize(emitter, focus - emitter);
-            let ray = Ray::from(&surf_point);
+            let ray = Ray3::from(&surf_point);
 
             // Calculate the min and max T values for the ray which correspond with the volume's
             // min and max Z values.
@@ -340,7 +342,7 @@ impl SimulatedPointSensor for LaserProfile {
             if let Some(ri) =
                 target
                     .tri_mesh()
-                    .cast_ray_and_get_normal(iso, &ray, range_limit, false)
+                    .cast_ray_and_get_normal(iso, &ray.to_parry(), range_limit, false)
             {
                 // Check that we're at least at the minimum range
                 if ri.time_of_impact < min_t {
@@ -355,7 +357,7 @@ impl SimulatedPointSensor for LaserProfile {
 
                 // Create the witness ray
                 let impact: Point3 = ray.point_at(ri.time_of_impact);
-                let witness = Ray::new(emitter, impact - detector);
+                let witness = Ray3::new(emitter, impact - detector);
 
                 // Check if the witness ray intersects with the obstruction
                 let ob_limit = obstruction_limit(obstruction, &witness, iso);
@@ -366,7 +368,7 @@ impl SimulatedPointSensor for LaserProfile {
                 // Check if the witness ray intersects with the target before expected
                 if target
                     .tri_mesh()
-                    .cast_ray(iso, &witness, 1.0 - 1e-4, false)
+                    .cast_ray(iso, &witness.to_parry(), 1.0 - 1e-4, false)
                     .is_some()
                 {
                     continue;
@@ -401,7 +403,7 @@ impl SimulatedPointSensor for LaserProfile {
 ///   volume, closest to the emitter.
 ///
 /// returns: (f64, f64)
-fn min_max_t(ray: &Ray, volume_z_min: f64, volume_z_max: f64) -> (f64, f64) {
+fn min_max_t(ray: &Ray3, volume_z_min: f64, volume_z_max: f64) -> (f64, f64) {
     let to_max = ray.origin.z - volume_z_max;
     let to_min = ray.origin.z - volume_z_min;
     let scale = 1.0 / -ray.dir.z;
@@ -564,7 +566,7 @@ mod tests {
         let emitter = Point3::new(0.0, 0.0, 20.0);
         let focus = Point3::new(13.0, 0.0, 0.0);
         let surf_point = SurfacePoint3::new_normalize(emitter, focus - emitter);
-        let ray = Ray::from(&surf_point);
+        let ray = Ray3::from(&surf_point);
 
         let (min_t, max_t) = min_max_t(&ray, z_min, z_max);
 

@@ -1,5 +1,7 @@
+use crate::common::ToEngeom;
 use crate::common::{Intersection, PCoords, dist, ramer_douglas_peucker, transform_points};
 use crate::errors::InvalidGeometry;
+use crate::geom2::Aabb2;
 use crate::geom2::hull::convex_hull_2d;
 use crate::geom2::{
     Iso2, Point2, Segment2, SurfacePoint2, UnitVec2, Vector2, intersection_param, signed_angle,
@@ -7,7 +9,6 @@ use crate::geom2::{
 use crate::io::{read_tc_curve2_file, write_tc_curve2_file};
 use crate::na::SVector;
 use crate::{Arc2, Circle2, Line2, Resample, Result, Series1};
-use parry2d_f64::bounding_volume::Aabb;
 use parry2d_f64::na::Unit;
 use parry2d_f64::shape::{ConvexPolygon, Polyline};
 use serde::{Deserialize, Serialize};
@@ -270,8 +271,8 @@ impl Curve2 {
     }
 
     /// Returns the axis-aligned bounding box enclosing all curve vertices.
-    pub fn aabb(&self) -> Aabb {
-        self.shape.local_aabb()
+    pub fn aabb(&self) -> Aabb2 {
+        self.shape.local_aabb().to_engeom()
     }
 
     /// Builds a Curve2 from a sequence of points. The points will be de-duplicated within the

@@ -3,11 +3,13 @@
 
 use super::Camera;
 use crate::common::IndexMask;
+use crate::common::ToParry;
 use crate::geom3::IsoExtensions3;
+use crate::geom3::Ray3;
 use crate::na::DMatrix;
 use crate::raster2::{Point2I, RasterMask};
 use crate::{Iso3, Mesh3, Point3, PointCloud3, SurfacePoint3, UnitVec3, Vector3};
-use parry3d_f64::query::{Ray, RayCast, RayIntersection};
+use parry3d_f64::query::{RayCast, RayIntersection};
 use parry3d_f64::shape::FeatureId;
 use rayon::prelude::*;
 
@@ -106,17 +108,19 @@ impl ViewBuffer {
         let at_origin = Iso3::identity();
 
         Self::cast_pixels(camera, iso, vec![target.faces().len()], |ray| {
-            let hit =
-                target
-                    .tri_mesh()
-                    .cast_ray_and_get_normal(&at_origin, ray, f64::MAX, false)?;
+            let hit = target.tri_mesh().cast_ray_and_get_normal(
+                &at_origin,
+                &ray.to_parry(),
+                f64::MAX,
+                false,
+            )?;
 
             // The obstruction only matters nearer than the surface that was found, so the second
             // cast is bounded by the first.
             if let Some(ob) = obstruction
                 && ob
                     .tri_mesh()
-                    .cast_ray(&at_origin, ray, hit.time_of_impact, false)
+                    .cast_ray(&at_origin, &ray.to_parry(), hit.time_of_impact, false)
                     .is_some()
             {
                 return None;
@@ -154,9 +158,9 @@ impl ViewBuffer {
                 // Each cast is bounded by the nearest hit so far, so a mesh entirely behind it is
                 // rejected early in the traversal.
                 let max_t = best.as_ref().map_or(f64::MAX, |(h, _)| h.time_of_impact);
-                if let Some(hit) = mesh
-                    .tri_mesh()
-                    .cast_ray_and_get_normal(pose, ray, max_t, false)
+                if let Some(hit) =
+                    mesh.tri_mesh()
+                        .cast_ray_and_get_normal(pose, &ray.to_parry(), max_t, false)
                     && hit.time_of_impact < max_t
                 {
                     best = Some((hit, id as u32));
@@ -172,7 +176,7 @@ impl ViewBuffer {
         camera: &Camera,
         iso: &Iso3,
         face_counts: Vec<usize>,
-        cast: impl Fn(&Ray) -> Option<(RayIntersection, u32)> + Sync,
+        cast: impl Fn(&Ray3) -> Option<(RayIntersection, u32)> + Sync,
     ) -> Self {
         let pinhole = camera.pinhole();
         let width = camera.sensor.width_px as usize;
@@ -196,7 +200,7 @@ impl ViewBuffer {
                     let axis_fraction = 1.0 / (dx * dx + dy * dy + 1.0).sqrt();
                     let dir_cam =
                         Vector3::new(dx * axis_fraction, dy * axis_fraction, axis_fraction);
-                    let ray = Ray::new(origin, iso * dir_cam);
+                    let ray = Ray3::new(origin, iso * dir_cam);
 
                     let Some((hit, mesh)) = cast(&ray) else {
                         continue;
@@ -1236,7 +1240,7 @@ mod tests {
                 let ray_dir = (p - iso.origin()).normalize();
                 let t = sphere.tri_mesh().cast_ray(
                     &near,
-                    &Ray::new(iso.origin(), ray_dir),
+                    &Ray3::new(iso.origin(), ray_dir).to_parry(),
                     f64::MAX,
                     false,
                 );

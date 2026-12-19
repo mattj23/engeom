@@ -11,8 +11,8 @@
 //! inverse is applied internally when needed to map world → camera coordinates.
 
 use crate::common::PCoords;
+use crate::geom3::Ray3;
 use crate::{Iso3, Point2, Point3, UnitVec3, Vector3};
-use parry3d_f64::query::Ray;
 
 /// A pinhole camera defined by its intrinsic parameters.
 ///
@@ -95,7 +95,7 @@ impl PinholeCamera {
     /// # Arguments
     /// * `image_point`: pixel coordinates `(u, v)` in the image plane
     /// * `iso`: camera-to-world transform; applied to map the camera-space ray into world space
-    pub fn back_project(&self, image_point: &Point2, iso: &Iso3) -> Ray {
+    pub fn back_project(&self, image_point: &Point2, iso: &Iso3) -> Ray3 {
         let dx = (image_point.x - self.cx) / self.fx;
         let dy = (image_point.y - self.cy) / self.fy;
         // Direction in camera space (unit vector along the ray toward the scene)
@@ -103,7 +103,7 @@ impl PinholeCamera {
         // Transform origin and direction into world space
         let origin_world = iso * Point3::origin();
         let dir_world = iso * dir_cam;
-        Ray::new(origin_world, dir_world.into_inner())
+        Ray3::new(origin_world, dir_world.into_inner())
     }
 
     /// Back-project a slice of image-plane points into rays in world space.
@@ -111,7 +111,7 @@ impl PinholeCamera {
     /// # Arguments
     /// * `image_points`: pixel coordinates in the image plane
     /// * `iso`: camera-to-world transform
-    pub fn back_project_many(&self, image_points: &[Point2], iso: &Iso3) -> Vec<Ray> {
+    pub fn back_project_many(&self, image_points: &[Point2], iso: &Iso3) -> Vec<Ray3> {
         image_points
             .iter()
             .map(|p| self.back_project(p, iso))

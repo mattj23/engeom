@@ -1,13 +1,15 @@
 //! Distance queries and measurements on meshes
 
 use super::{Mesh3, MeshSurfPoint};
+use crate::common::ToParry;
 use crate::common::barycentric::barycentric_point;
 use crate::common::points::dist;
 use crate::common::{IndexMask, PCoords};
+use crate::geom3::Ray3;
 use crate::{Iso3, Plane3, Point3, Result, SurfacePoint3, UnitVec3};
 use parry3d_f64::partitioning::BvhNode;
 use parry3d_f64::query::{
-    PointProjection, PointQuery, PointQueryWithLocation, Ray, RayCast, SplitResult,
+    PointProjection, PointQuery, PointQueryWithLocation, RayCast, SplitResult,
 };
 use parry3d_f64::shape::FeatureId;
 use parry3d_f64::shape::TrianglePointLocation;
@@ -307,10 +309,10 @@ impl Mesh3 {
         dir: &UnitVec3,
         max_t: f64,
     ) -> Option<(f64, u32)> {
-        let ray = Ray::new(Point3::from(origin.coords()), dir.into_inner());
+        let ray = Ray3::new(Point3::from(origin.coords()), dir.into_inner());
         let hit = self
             .shape
-            .cast_local_ray_and_get_normal(&ray, max_t, false)?;
+            .cast_local_ray_and_get_normal(&ray.to_parry(), max_t, false)?;
 
         let FeatureId::Face(feature) = hit.feature else {
             return None;
