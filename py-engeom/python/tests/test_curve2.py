@@ -127,3 +127,34 @@ def test_closed_within_leaves_a_closed_curve_alone():
     again = c.closed_within(0.0)
     assert again.is_closed
     assert numpy.array_equal(again.points, c.points)
+
+
+def test_make_hull_returns_float_points_in_counter_clockwise_order():
+    """
+    The binding converts the Rust side's convex polygon into a point array. The stub declared the
+    result as an integer array for a while, which it never was, so the dtype is checked here
+    alongside the winding the Rust side promises.
+    """
+    curve = Curve2(
+        numpy.array(
+            [[0.0, 0.0], [4.0, 0.0], [4.0, 2.0], [2.0, 1.0], [0.0, 2.0]],
+            dtype=numpy.float64,
+        ),
+        tol=1e-9,
+        force_closed=True,
+    )
+
+    hull = curve.make_hull()
+
+    assert hull.ndim == 2
+    assert hull.shape[1] == 2
+    assert numpy.issubdtype(hull.dtype, numpy.floating)
+
+    # The inward dent at (2, 1) is not on the hull
+    assert hull.shape[0] == 4
+    assert not numpy.any(numpy.all(numpy.isclose(hull, [2.0, 1.0]), axis=1))
+
+    # Twice the signed area, positive when wound counter-clockwise
+    x, y = hull[:, 0], hull[:, 1]
+    shoelace = float(numpy.sum(x * numpy.roll(y, -1) - numpy.roll(x, -1) * y))
+    assert shoelace > 0.0

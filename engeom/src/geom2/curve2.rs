@@ -1124,6 +1124,90 @@ pub mod tests {
     use std::f64::consts::PI;
     use test_case::test_case;
 
+    // --- The convex hull of a curve ----------------------------------------------------------
+    //
+    // `make_hull` is the only place a parry type is returned from engeom's public API and read by
+    // a live consumer: `py-engeom` unwraps it into a numpy array for `Curve2.make_hull()`. The
+    // winding it comes back in is parry's, documented as counter-clockwise since 0.8.0, and the
+    // same contract as `convex_hull_2d`; see contract 4 in PARRY_MIGRATION.md.
+
+    /// Twice the signed area of a closed point ring, positive when wound counter-clockwise.
+    fn shoelace(points: &[Point2]) -> f64 {
+        let mut total = 0.0;
+        for i in 0..points.len() {
+            let a = points[i];
+            let b = points[(i + 1) % points.len()];
+            total += a.x * b.y - b.x * a.y;
+        }
+        total
+    }
+
+    /// A curve that dents inward, so that some of its vertices are strictly inside the hull and
+    /// the hull is not just the vertex list back again.
+    fn dented_ring() -> Curve2 {
+        curve2!(tol: 1e-9, closed: true;
+            (0, 0), (4, 0), (4, 2), (2, 1), (0, 2)
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn make_hull_returns_the_hull_wound_counter_clockwise() {
+        let curve = dented_ring();
+        let hull = curve.make_hull().unwrap();
+        let hull_points = hull.points().to_vec();
+
+        // The dent is excluded, so the hull is smaller than the curve
+        assert!(
+            hull_points.len() < curve.points().len(),
+            "the hull kept every vertex, so the fixture has no interior point"
+        );
+        assert!(
+            shoelace(&hull_points) > 0.0,
+            "the hull came back wound clockwise"
+        );
+
+        // Every point of the hull is a vertex of the curve, not an invented one
+        for h in &hull_points {
+            assert!(
+                curve.points().iter().any(|p| dist(p, h) < 1.0e-12),
+                "{h:?} is not a vertex of the curve"
+            );
+        }
+
+        // And every vertex of the curve is inside or on the hull. Walking the hull
+        // counter-clockwise, an enclosed point is to the left of every edge.
+        for p in curve.points() {
+            for i in 0..hull_points.len() {
+                let a = hull_points[i];
+                let b = hull_points[(i + 1) % hull_points.len()];
+                let cross = (b - a).x * (p - a).y - (b - a).y * (p - a).x;
+                assert!(cross > -1.0e-9, "{p:?} is outside hull edge {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn make_hull_agrees_with_convex_hull_2d_on_the_same_points() {
+        // Two routes to the same answer, one returning indices and one returning a polygon. They
+        // are separate parry entry points, so they can drift apart.
+        let curve = dented_ring();
+
+        let by_index = convex_hull_2d(curve.points());
+        let hull_points = curve.make_hull().unwrap().points().to_vec();
+        assert_eq!(by_index.len(), hull_points.len());
+
+        // The same ring, but either may start at a different vertex of it
+        let start = hull_points
+            .iter()
+            .position(|h| dist(&curve.points()[by_index[0]], h) < 1.0e-12)
+            .expect("the index hull's first point is not on the polygon hull");
+        for (k, i) in by_index.iter().enumerate() {
+            let h = hull_points[(start + k) % hull_points.len()];
+            assert_relative_eq!(curve.points()[*i], h, epsilon = 1.0e-12);
+        }
+    }
+
     pub fn sample1() -> Vec<(f64, f64)> {
         vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
     }

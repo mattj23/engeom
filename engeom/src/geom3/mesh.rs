@@ -1564,11 +1564,21 @@ mod tests {
         let facing = UnitVec3::new_normalize(Vector3::z());
         let eye = Point3::new(0.0, 0.0, 10.0);
 
-        assert!(mesh.compute_visual_outline(facing, 0.0, None).is_err());
-        assert!(mesh.compute_visual_outline(facing, -1.0, None).is_err());
-        assert!(mesh.compute_visual_outline(facing, f64::NAN, None).is_err());
-        assert!(mesh.compute_perspective_outline(&eye, 0.0, None).is_err());
-        assert!(mesh.compute_perspective_outline(&eye, -1.0, None).is_err());
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(
+                mesh.compute_visual_outline(facing, bad, None).is_err(),
+                "parallel accepted max_edge_length {bad:?}"
+            );
+            assert!(
+                mesh.compute_perspective_outline(&eye, bad, None).is_err(),
+                "perspective accepted max_edge_length {bad:?}"
+            );
+        }
+
+        // An infinite length would not hang, but it would put the whole of a long edge through
+        // one classification, so it is refused alongside the values that would
+        assert!(mesh.compute_visual_outline(facing, 1.0, None).is_ok());
+        assert!(mesh.compute_perspective_outline(&eye, 1.0, None).is_ok());
     }
 
     #[test]

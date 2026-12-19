@@ -1262,4 +1262,79 @@ mod tests {
         // the flag would report the point itself at zero distance
         assert!(mesh.project_with_max_dist(&inside, 0.1).is_none());
     }
+
+    // --- A non-finite query point ------------------------------------------------------------
+    //
+    // The unbounded projections end in an `unwrap` on the search result, so a `NaN` or infinite
+    // coordinate panics rather than returning anything. That is arguably the right behavior for a
+    // caller's bad data, and it is certainly the loud one, but it is behavior nobody chose: it
+    // falls out of the geometry library's implementation. Parry 0.31.1 replaces that `unwrap`
+    // with a fallback that returns a projection onto face 0, so after the migration these would
+    // silently return an answer for a point that has no answer. See contract 6 in
+    // PARRY_MIGRATION.md; which behavior engeom wants is a decision for then, and these tests
+    // exist so the change cannot pass unnoticed.
+
+    /// Infinite rather than `NaN`, so that the tests cover both ways a coordinate can be
+    /// non-finite without doubling the test count.
+    fn non_finite_points() -> [Point3; 2] {
+        [
+            Point3::new(f64::NAN, 0.0, 0.0),
+            Point3::new(f64::INFINITY, 0.0, 0.0),
+        ]
+    }
+
+    #[test]
+    #[should_panic]
+    fn distance_closest_to_panics_on_a_nan_point() {
+        let mesh = Mesh3::create_box(2.0, 2.0, 2.0, false);
+        mesh.distance_closest_to(&non_finite_points()[0]);
+    }
+
+    #[test]
+    #[should_panic]
+    fn distance_closest_to_panics_on_an_infinite_point() {
+        let mesh = Mesh3::create_box(2.0, 2.0, 2.0, false);
+        mesh.distance_closest_to(&non_finite_points()[1]);
+    }
+
+    #[test]
+    #[should_panic]
+    fn point_closest_to_panics_on_a_nan_point() {
+        let mesh = Mesh3::create_box(2.0, 2.0, 2.0, false);
+        mesh.point_closest_to(&non_finite_points()[0]);
+    }
+
+    #[test]
+    #[should_panic]
+    fn face_closest_to_panics_on_a_nan_point() {
+        let mesh = Mesh3::create_box(2.0, 2.0, 2.0, false);
+        mesh.face_closest_to(&non_finite_points()[0]);
+    }
+
+    #[test]
+    #[should_panic]
+    fn surface_closest_to_panics_on_a_nan_point() {
+        let mesh = Mesh3::create_box(2.0, 2.0, 2.0, false);
+        mesh.surface_closest_to(&non_finite_points()[0]);
+    }
+
+    #[test]
+    fn the_bounded_projections_return_nothing_for_a_non_finite_point() {
+        // These go through the distance-limited search, which already returns an `Option`, so
+        // they have somewhere to put the failure and do not panic. The split between the two
+        // groups is the thing to preserve: whatever is decided for the four above, these two
+        // already behave.
+        let mesh = Mesh3::create_box(2.0, 2.0, 2.0, false);
+
+        for point in non_finite_points() {
+            assert!(
+                mesh.project_with_max_dist(&point, 1.0).is_none(),
+                "project_with_max_dist answered for {point:?}"
+            );
+            assert!(
+                mesh.project_with_tol(&point, 1.0, 1.0, None).is_none(),
+                "project_with_tol answered for {point:?}"
+            );
+        }
+    }
 }

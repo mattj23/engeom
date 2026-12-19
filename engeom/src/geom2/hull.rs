@@ -8,7 +8,6 @@ use crate::common::AngleDir;
 use crate::common::hash::HashSet;
 use crate::common::kd_tree::KdTreeSearch;
 use crate::{KdTree2, Result};
-use parry2d_f64::shape::ConvexPolygon;
 use parry2d_f64::transformation::convex_hull_idx;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::{FRAC_PI_2, PI};
@@ -28,7 +27,17 @@ pub fn convex_hull_2d(points: &[Point2]) -> Vec<usize> {
     convex_hull_idx(points)
 }
 
+/// Finds the two points of a convex hull which are farthest apart, by testing every pair.
+///
+/// # Arguments
+///
+/// * `all_points`: the full point set the hull was computed from
+/// * `hull_indices`: the hull, as indices into `all_points`, such as `convex_hull_2d` returns
+///
+/// returns: the pair as indices into `all_points`, not as positions within `hull_indices`, and
+/// in ascending order of their position on the hull rather than by any property of the points
 pub fn farthest_pair_on_hull(all_points: &[Point2], hull_indices: &[usize]) -> (usize, usize) {
+    // TODO: Replace this with the rotating calipers algorithm
     // Find the farthest pair of points on the convex hull
     let mut max_dist = 0.0;
     let mut max_pair = (0, 0);
@@ -38,38 +47,6 @@ pub fn farthest_pair_on_hull(all_points: &[Point2], hull_indices: &[usize]) -> (
             if d > max_dist {
                 max_dist = d;
                 max_pair = (hull_indices[i], hull_indices[j]);
-            }
-        }
-    }
-
-    max_pair
-}
-
-/// Finds the indices of the two points in a convex hull which are farthest apart. This is done by
-/// calculating the distance between every pair of points in the hull and returning the indices of
-/// the pair with the greatest distance. Needs to be replaced with the rotating caliper algorithm.
-///
-/// # Arguments
-///
-/// * `hull`: the convex hull for which to find the farthest pair of points
-///
-/// returns: (usize, usize)
-///
-/// # Examples
-///
-/// ```
-///
-/// ```
-pub fn farthest_pair_indices(hull: &ConvexPolygon) -> (usize, usize) {
-    // TODO: Replace this with the rotating calipers algorithm
-    let mut max_dist = 0.0;
-    let mut max_pair = (0, 0);
-    for i in 0..hull.points().len() {
-        for j in i + 1..hull.points().len() {
-            let d = dist(&hull.points()[i], &hull.points()[j]);
-            if d > max_dist {
-                max_dist = d;
-                max_pair = (i, j);
             }
         }
     }
@@ -711,6 +688,50 @@ mod tests {
         assert!(shoelace(&forward) > 0.0);
         assert!(shoelace(&reversed) > 0.0);
         assert_relative_eq!(shoelace(&forward), shoelace(&reversed), epsilon = 1e-9);
+    }
+
+    #[test]
+    fn farthest_pair_on_hull_indexes_the_original_point_set() {
+        // A wide, shallow ring whose widest span is unambiguous, with interior points inserted so
+        // that a pair reported as positions within the hull would not match the same pair
+        // reported as indices into the input
+        let points = vec![
+            Point2::new(0.0, 0.0),  // 0, on the hull
+            Point2::new(1.0, 0.1),  // 1, interior
+            Point2::new(10.0, 0.0), // 2, on the hull and one end of the widest span
+            Point2::new(5.0, 0.2),  // 3, interior
+            Point2::new(10.0, 1.0), // 4, on the hull
+            Point2::new(-8.0, 0.5), // 5, on the hull and the other end of the widest span
+            Point2::new(-1.0, 0.3), // 6, interior
+        ];
+        let hull = convex_hull_2d(&points);
+
+        let (a, b) = farthest_pair_on_hull(&points, &hull);
+
+        // Indices into the input, so the widest span is 2 and 5, whatever their positions on the
+        // hull turn out to be
+        assert_eq!(
+            [a, b]
+                .iter()
+                .copied()
+                .collect::<std::collections::BTreeSet<_>>(),
+            [2usize, 5]
+                .iter()
+                .copied()
+                .collect::<std::collections::BTreeSet<_>>()
+        );
+
+        // Both are on the hull, and the distance really is the largest over every pair
+        assert!(hull.contains(&a) && hull.contains(&b));
+        let widest = dist(&points[a], &points[b]);
+        for i in 0..points.len() {
+            for j in i + 1..points.len() {
+                assert!(
+                    dist(&points[i], &points[j]) <= widest + 1.0e-12,
+                    "{i} and {j} are further apart than the reported pair"
+                );
+            }
+        }
     }
 
     #[test]

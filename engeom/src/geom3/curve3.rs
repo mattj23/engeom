@@ -686,6 +686,21 @@ mod tests {
         }
     }
 
+    /// A `NaN` coordinate reaches the same unwrap in the geometry library that the mesh
+    /// projections do, so a curve panics on one too. Contract 6 in PARRY_MIGRATION.md: parry
+    /// 0.31.1 replaces that unwrap with a fallback, and `Polyline` got it along with `TriMesh`.
+    #[test]
+    #[should_panic]
+    fn dist_to_point_panics_on_a_nan_point() {
+        square_at(2.0).dist_to_point(&Point3::new(f64::NAN, 0.0, 0.0));
+    }
+
+    #[test]
+    #[should_panic]
+    fn at_closest_to_point_panics_on_an_infinite_point() {
+        square_at(2.0).at_closest_to_point(&Point3::new(f64::INFINITY, 0.0, 0.0));
+    }
+
     // --- The index and fraction at a vertex --------------------------------------------------
     //
     // A station at a vertex could name either the edge that ends there or the one that starts

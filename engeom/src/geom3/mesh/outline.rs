@@ -274,3 +274,220 @@ impl Mesh3 {
         (boundaries, corners)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom3::Mesh3;
+    use std::collections::BTreeSet;
+
+    /// A view direction off every axis and every face diagonal of a box, so that no face is seen
+    /// edge on and no silhouette test sits on a tie.
+    fn oblique() -> UnitVec3 {
+        UnitVec3::new_normalize(Vector3::new(0.31, 0.17, 1.0))
+    }
+
+    fn unit_box() -> Mesh3 {
+        Mesh3::create_box(2.0, 2.0, 2.0, false)
+    }
+
+    /// Two coplanar triangles forming a square, so the square has four boundary edges and one
+    /// interior edge whose faces meet at zero degrees.
+    fn flat_square() -> Mesh3 {
+        let points = vec![
+            Point3::new(0.0, 0.0, 0.0),
+            Point3::new(1.0, 0.0, 0.0),
+            Point3::new(1.0, 1.0, 0.0),
+            Point3::new(0.0, 1.0, 0.0),
+        ];
+        Mesh3::new(points, vec![[0u32, 1, 2], [0, 2, 3]], false)
+    }
+
+    /// The segments as a set of vertex index pairs, found by snapping each endpoint back to the
+    /// nearest vertex of the mesh.
+    ///
+    /// Outline points are displaced off the surface along the point normals, so they do not equal
+    /// the vertices they came from, and the order the segments come back in is hash iteration
+    /// order rather than anything chosen. Both are handled here so that no test asserts on
+    /// either.
+    fn edge_set(mesh: &Mesh3, segments: &[(Point3, Point3, u8)]) -> BTreeSet<(usize, usize)> {
+        let nearest = |p: &Point3| {
+            mesh.points()
+                .iter()
+                .enumerate()
+                .min_by(|(_, a), (_, b)| (*a - p).norm().partial_cmp(&(*b - p).norm()).unwrap())
+                .map(|(i, _)| i)
+                .unwrap()
+        };
+
+        segments
+            .iter()
+            .map(|(a, b, _)| {
+                let (ia, ib) = (nearest(a), nearest(b));
+                (ia.min(ib), ia.max(ib))
+            })
+            .collect()
+    }
+
+    /// The twelve edges of a box, as index pairs into its vertex list, found from the geometry
+    /// rather than assumed from the face order: two corners share an edge when they differ along
+    /// one axis only.
+    fn box_edges(mesh: &Mesh3) -> BTreeSet<(usize, usize)> {
+        let p = mesh.points();
+        let mut out = BTreeSet::new();
+        for i in 0..p.len() {
+            for j in i + 1..p.len() {
+                let d = p[j] - p[i];
+                let differing = [d.x, d.y, d.z].iter().filter(|v| v.abs() > 1e-9).count();
+                if differing == 1 {
+                    out.insert((i, j));
+                }
+            }
+        }
+        out
+    }
+
+    // --- Which edges are drawn ----------------------------------------------------------------
+
+    #[test]
+    fn an_open_mesh_draws_its_boundary_and_not_its_interior_edges() {
+        // The square's interior edge has two coplanar faces, so it is neither a corner nor a
+        // silhouette and must not be drawn. Its four boundary edges have one face each and are
+        // drawn whatever the view.
+        let mesh = flat_square();
+        let segments = mesh.compute_visual_outline(oblique(), 10.0, None).unwrap();
+
+        let drawn = edge_set(&mesh, &segments);
+        let expected: BTreeSet<(usize, usize)> =
+            [(0, 1), (1, 2), (2, 3), (0, 3)].into_iter().collect();
+        assert_eq!(drawn, expected);
+
+        // And the diagonal, which is the one interior edge, is absent
+        assert!(!drawn.contains(&(0, 2)));
+    }
+
+    #[test]
+    fn a_closed_box_draws_its_twelve_corner_edges() {
+        let mesh = unit_box();
+        let segments = mesh.compute_visual_outline(oblique(), 100.0, None).unwrap();
+
+        // The faces of a box meet at 90 degrees, well above the default corner angle, so every
+        // one of its edges is a corner. The diagonals that split each face into two triangles
+        // meet at zero degrees and are not drawn.
+        assert_eq!(edge_set(&mesh, &segments), box_edges(&mesh));
+        assert_eq!(segments.len(), 12);
+    }
+
+    #[test]
+    fn a_corner_angle_past_a_right_angle_leaves_only_the_silhouette() {
+        let mesh = unit_box();
+
+        // Just over 90 degrees, so a box has no corners left and only the edges where the
+        // surface turns away from the viewer are drawn. A box seen obliquely has six of those,
+        // forming the hexagonal outline of its shadow.
+        let segments = mesh
+            .compute_visual_outline(oblique(), 100.0, Some(PI / 2.0 + 1e-3))
+            .unwrap();
+
+        assert_eq!(segments.len(), 6);
+        assert!(edge_set(&mesh, &segments).is_subset(&box_edges(&mesh)));
+
+        // The silhouette is the boundary of what is seen, so none of it is hidden
+        assert!(segments.iter().all(|(_, _, tag)| *tag == 0));
+
+        // Just under 90 degrees keeps all twelve, which shows the angle is what decided it
+        let segments = mesh
+            .compute_visual_outline(oblique(), 100.0, Some(PI / 2.0 - 1e-3))
+            .unwrap();
+        assert_eq!(segments.len(), 12);
+    }
+
+    #[test]
+    fn segments_are_subdivided_to_the_requested_length() {
+        let mesh = unit_box();
+        let max_edge_length = 0.5;
+        let segments = mesh
+            .compute_visual_outline(oblique(), max_edge_length, None)
+            .unwrap();
+
+        for (a, b, _) in &segments {
+            assert!(
+                (b - a).norm() <= max_edge_length + 1e-9,
+                "a segment came back at {}",
+                (b - a).norm()
+            );
+        }
+
+        // The same twelve edges, in pieces: each 2-unit edge becomes five of 0.4
+        assert_eq!(segments.len(), 60);
+
+        // Snapping a piece to its nearest vertices only names a box edge for the piece that
+        // straddles the edge's midpoint; the rest sit nearer one end and name it twice. So the
+        // pieces that do span a midpoint have to account for all twelve edges, and every other
+        // piece has to lie on an edge the box has.
+        let snapped = edge_set(&mesh, &segments);
+        let spanning: BTreeSet<(usize, usize)> =
+            snapped.iter().copied().filter(|(a, b)| a != b).collect();
+        assert_eq!(spanning, box_edges(&mesh));
+
+        let ends: BTreeSet<usize> = snapped
+            .iter()
+            .filter(|(a, b)| a == b)
+            .map(|(a, _)| *a)
+            .collect();
+        assert_eq!(ends.len(), mesh.points().len());
+    }
+
+    // --- What the occlusion ray decides -------------------------------------------------------
+
+    #[test]
+    fn the_edges_at_the_far_corner_of_a_box_are_hidden() {
+        let facing = oblique();
+        let mesh = unit_box();
+        let segments = mesh.compute_visual_outline(facing, 100.0, None).unwrap();
+
+        let hidden: Vec<&(Point3, Point3, u8)> =
+            segments.iter().filter(|(_, _, tag)| *tag == 1).collect();
+        assert_eq!(hidden.len(), 3, "a box seen obliquely hides three edges");
+
+        // The three hidden edges are the ones meeting at the corner furthest from the viewer,
+        // which is the only corner the near faces cover
+        let far_corner = mesh
+            .points()
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| {
+                facing
+                    .dot(&a.coords)
+                    .partial_cmp(&facing.dot(&b.coords))
+                    .unwrap()
+            })
+            .map(|(i, _)| i)
+            .unwrap();
+
+        let hidden_owned: Vec<(Point3, Point3, u8)> = hidden.into_iter().copied().collect();
+        for (a, b) in edge_set(&mesh, &hidden_owned) {
+            assert!(
+                a == far_corner || b == far_corner,
+                "hidden edge ({a}, {b}) does not touch the far corner {far_corner}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_eye_inside_a_closed_mesh_hides_nothing() {
+        // The occlusion ray is bounded at the eye. Unbounded, it runs past the eye and strikes
+        // the far wall, which marks every edge of an interior view hidden.
+        let mesh = unit_box();
+        let segments = mesh
+            .compute_perspective_outline(&Point3::new(0.1, -0.2, 0.05), 100.0, None)
+            .unwrap();
+
+        assert_eq!(segments.len(), 12);
+        assert!(
+            segments.iter().all(|(_, _, tag)| *tag == 0),
+            "{} of the box's edges were hidden from a point inside it",
+            segments.iter().filter(|(_, _, tag)| *tag == 1).count()
+        );
+    }
+}

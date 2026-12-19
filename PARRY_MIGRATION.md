@@ -409,6 +409,23 @@ Which behavior engeom wants is a real decision: a panic on a `NaN` coordinate is
 from a caller's bad data, and a silent projection onto face 0 is not. Pin the panic now so the
 change is caught, and decide then.
 
+Measured on 0.25.1, with both a `NaN` and an infinite coordinate, which behave alike:
+
+| Entry point | Today |
+|---|---|
+| `Mesh3::distance_closest_to` | panics |
+| `Mesh3::point_closest_to` | panics |
+| `Mesh3::face_closest_to` | panics |
+| `Mesh3::surface_closest_to` | panics |
+| `Mesh3::project_with_max_dist` | `None` |
+| `Mesh3::project_with_tol` | `None` |
+| `Curve2::dist_to_point`, `Curve2::at_closest_to_point` | panics |
+| `Curve3::dist_to_point`, `Curve3::at_closest_to_point` | panics |
+
+The split is the thing to preserve. The two bounded projections go through the distance-limited
+search, which already returns an `Option`, so they have somewhere to put the failure and behave
+sanely today; whatever is decided for the unbounded four should not disturb them. Pinned.
+
 ### 7. `ClosestPoints` has two arms that never fire
 
 Also not in the original inventory; found while writing coverage for `geom2/curve2/queries.rs`.
@@ -438,6 +455,19 @@ first direction hurts.
 
 `distance_to_other` has no callers anywhere in the workspace, so this is a contract on the public
 API rather than on anything engeom does with it.
+
+### 8. A defect found on the way, now fixed
+
+Not a parry contract, but found while writing coverage for `geom2/curve2/densities.rs` and
+recorded here because it is the kind of thing this exercise is for.
+
+`y_dist`, behind `Curve2::directional_density`, clips each edge of the curve to a vertical band.
+It clipped the first endpoint against the band's near wall and the second against its far wall,
+whichever side each was actually outside on. For an edge entering the band from beyond the far
+wall, that measured a span the edge never covered: a single edge from (1.6, 0) to (0.8, 1) in the
+band from x = 0.5 to x = 1.5 reported 0.375 where the answer is 0.875. Each end is now clipped
+against the wall it is actually past. `directional_density` has no callers in the workspace, so
+nothing downstream moved.
 
 ## How the tests are written
 
@@ -469,14 +499,35 @@ migration and both are worth having whether or not it happens:
 Then, back on this branch:
 
 3. This document.
-4. Contracts 1 through 5 above, each tested in the module that owns it. Done. Contract 3 is pinned
-   as it stands rather than fixed, and contract 6 is recorded but not yet pinned.
-5. The modules that are both parry-dependent and thinly tested, worst first. `geom2/polyline2.rs`
-   turned out to be removable and is gone, along with `geom2::intersect_rays`, which it was the
-   last caller of. `geom3/curve3.rs` and `geom2/curve2/queries.rs` are done; `Curve3::line`, a
-   parry `Polyline` handed out of the public API with no consumers, was removed with the first.
-   Remaining: the `geom3.rs` / `geom2.rs` aliases and `Aabb`, `geom2/hull.rs`,
-   `geom3/mesh/outline.rs`, `geom3/mesh/collisions.rs`, `geom2/curve2/densities.rs`.
+4. Contracts 1 through 7 above, each tested in the module that owns it. Done. Contract 3 is
+   pinned as it stands rather than fixed, by decision, and is to be revisited after the
+   migration.
+5. The modules that are both parry-dependent and thinly tested, worst first. Done. What happened
+   to each:
+
+   - `geom2/polyline2.rs` turned out to be removable and is gone, along with
+     `geom2::intersect_rays`, which it was the last caller of. Its coverage of the bounding volume
+     traversal moved to `Curve2::intersections_with_line`, the live replacement.
+   - `geom3/curve3.rs`: what the type reads out of its polyline. `Curve3::line`, a parry
+     `Polyline` handed out of the public API with no consumers, was removed.
+   - `geom2/curve2/queries.rs`: `dist_to_point` and `distance_to_other`, the latter yielding
+     contract 7.
+   - `geom2/curve2/densities.rs`: the traversal, and a defect in `y_dist`'s clipping that it
+     turned up (see below).
+   - `geom3/mesh/collisions.rs`: what `intersection_test` counts as a collision. An enclosed mesh
+     is not one, which is now stated in the method's own documentation.
+   - `geom3/mesh/outline.rs`: which edges are drawn, and the occlusion test. The module had no
+     tests of its own, but `geom3/mesh.rs` already held nine covering the perspective path, so
+     three of the tests first written here were duplicates and were dropped.
+   - The `geom3.rs` / `geom2.rs` aliases and `Aabb`: smaller than the line counts suggest. Five of
+     `geom3.rs`'s seven parry lines and five of `geom2.rs`'s six are nalgebra types reached
+     through parry's re-export, which do not move under the keep-nalgebra decision. What moves is
+     `Aabb3`, `Aabb2`, `Ray2`, `Ray` and the `From<&SurfacePoint3> for Ray` impl.
+
+   Two other parry surfaces were found off the list and covered with it: `Curve2::make_hull`,
+   which returns a parry `ConvexPolygon` and is the only such return with a live consumer
+   (`py-engeom` unwraps it for `Curve2.make_hull()`), and `geom2::hull::farthest_pair_indices`,
+   which took a `ConvexPolygon`, had no consumers at all, and was removed.
 6. Only then the version bump, the nalgebra bridge, and the conversion shims.
 
 The branch stays on 0.25.1 through step 5, and is merged from `develop` as that moves.
