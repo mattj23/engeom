@@ -2186,11 +2186,7 @@ impl Curve2 {
             .make_hull()
             .ok_or(PyValueError::new_err("Could not compute convex hull"))?;
 
-        // `make_hull` still hands out a parry `ConvexPolygon`, so its points come back in
-        // parry's vector type.
-        let result = points_to_array(engeom::common::parry_conv::points2_from_parry(
-            hull.points(),
-        ));
+        let result = points_to_array(&hull);
         Ok(result.into_pyarray(py))
     }
 

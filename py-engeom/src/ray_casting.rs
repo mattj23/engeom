@@ -1,10 +1,8 @@
 use crate::geom3::Iso3;
 use crate::mesh::Mesh3;
-use engeom::common::{FromParry, ToParry};
 use engeom::geom3::Ray3;
 use numpy::ndarray::ArrayD;
 use numpy::{IntoPyArray, PyArrayDyn, PyReadonlyArrayDyn};
-use parry3d_f64::query::RayCast;
 use pyo3::exceptions::PyValueError;
 use pyo3::{Bound, PyResult, Python, pyclass, pymethods};
 
@@ -64,35 +62,22 @@ impl RayBundle3 {
         angle: Option<f64>,
     ) -> PyResult<Bound<'py, PyArrayDyn<f64>>> {
         let mut result = Vec::new();
-        let iso = if let Some(mesh_iso) = mesh_iso {
-            *mesh_iso.get_inner()
-        } else {
-            engeom::Iso3::identity()
-        }
-        .to_parry();
+        let iso = mesh_iso.map(|i| *i.get_inner());
 
         if let Some(angle_limit) = angle {
             for ray in self.inner.iter() {
-                if let Some(ri) = mesh.get_inner().tri_mesh().cast_ray_and_get_normal(
-                    &iso,
-                    &ray.to_parry(),
-                    f64::MAX,
-                    false,
-                ) {
-                    let n = engeom::Vector3::from_parry(ri.normal) * -1.0;
+                if let Some(hit) = mesh.get_inner().cast_ray(ray, f64::MAX, iso.as_ref()) {
+                    // The hit's normal opposes the ray, so negating it gives the direction the
+                    // ray was travelling into the surface.
+                    let n = -hit.normal.into_inner();
                     if ray.dir.angle(&n) < angle_limit {
-                        let t = ri.time_of_impact;
-                        result.push(ray.point_at(t))
+                        result.push(ray.point_at(hit.t))
                     }
                 }
             }
         } else {
             for ray in self.inner.iter() {
-                if let Some(t) =
-                    mesh.get_inner()
-                        .tri_mesh()
-                        .cast_ray(&iso, &ray.to_parry(), f64::MAX, false)
-                {
+                if let Some(t) = mesh.get_inner().cast_ray_t(ray, f64::MAX, iso.as_ref()) {
                     result.push(ray.point_at(t))
                 }
             }

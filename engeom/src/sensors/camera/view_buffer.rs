@@ -3,14 +3,12 @@
 
 use super::Camera;
 use crate::common::IndexMask;
-use crate::common::{FromParry, ToParry};
 use crate::geom3::IsoExtensions3;
 use crate::geom3::Ray3;
+use crate::geom3::mesh::MeshRayHit;
 use crate::na::DMatrix;
 use crate::raster2::{Point2I, RasterMask};
 use crate::{Iso3, Mesh3, Point3, PointCloud3, SurfacePoint3, UnitVec3, Vector3};
-use parry3d_f64::query::{RayCast, RayIntersection};
-use parry3d_f64::shape::FeatureId;
 use rayon::prelude::*;
 
 /// Data recorded by a single pixel. A pixel that saw nothing has a depth of `NaN`; its other
@@ -105,23 +103,13 @@ impl ViewBuffer {
     ) -> Self {
         // The rays and the meshes are both in world coordinates, so the shapes need no pose of
         // their own.
-        let at_origin = Iso3::identity().to_parry();
-
         Self::cast_pixels(camera, iso, vec![target.faces().len()], |ray| {
-            let hit = target.tri_mesh().cast_ray_and_get_normal(
-                &at_origin,
-                &ray.to_parry(),
-                f64::MAX,
-                false,
-            )?;
+            let hit = target.cast_ray(ray, f64::MAX, None)?;
 
             // The obstruction only matters nearer than the surface that was found, so the second
             // cast is bounded by the first.
             if let Some(ob) = obstruction
-                && ob
-                    .tri_mesh()
-                    .cast_ray(&at_origin, &ray.to_parry(), hit.time_of_impact, false)
-                    .is_some()
+                && ob.cast_ray_t(ray, hit.t, None).is_some()
             {
                 return None;
             }
@@ -153,17 +141,13 @@ impl ViewBuffer {
         let face_counts = scene.iter().map(|(m, _)| m.faces().len()).collect();
 
         Self::cast_pixels(camera, iso, face_counts, |ray| {
-            let mut best: Option<(RayIntersection, u32)> = None;
+            let mut best: Option<(MeshRayHit, u32)> = None;
             for (id, (mesh, pose)) in scene.iter().enumerate() {
                 // Each cast is bounded by the nearest hit so far, so a mesh entirely behind it is
                 // rejected early in the traversal.
-                let max_t = best.as_ref().map_or(f64::MAX, |(h, _)| h.time_of_impact);
-                if let Some(hit) = mesh.tri_mesh().cast_ray_and_get_normal(
-                    &pose.to_parry(),
-                    &ray.to_parry(),
-                    max_t,
-                    false,
-                ) && hit.time_of_impact < max_t
+                let max_t = best.as_ref().map_or(f64::MAX, |(h, _)| h.t);
+                if let Some(hit) = mesh.cast_ray(ray, max_t, Some(pose))
+                    && hit.t < max_t
                 {
                     best = Some((hit, id as u32));
                 }
@@ -178,7 +162,7 @@ impl ViewBuffer {
         camera: &Camera,
         iso: &Iso3,
         face_counts: Vec<usize>,
-        cast: impl Fn(&Ray3) -> Option<(RayIntersection, u32)> + Sync,
+        cast: impl Fn(&Ray3) -> Option<(MeshRayHit, u32)> + Sync,
     ) -> Self {
         let pinhole = camera.pinhole();
         let width = camera.sensor.width_px as usize;
@@ -208,18 +192,12 @@ impl ViewBuffer {
                         continue;
                     };
 
-                    // The sub-shape of a trimesh is the triangle that was struck. Which side of
-                    // it was seen is reported separately: a triangle's two faces are feature 0,
-                    // the front, and feature 1, the back.
-                    let face = hit.subshape;
-                    let backface = hit.feature == FeatureId::Face(1);
-
                     *pixel = PixelData {
-                        depth: hit.time_of_impact * axis_fraction,
-                        normal: Vector3::from_parry(hit.normal).normalize(),
-                        face,
+                        depth: hit.t * axis_fraction,
+                        normal: hit.normal.into_inner(),
+                        face: hit.face_index,
                         mesh,
-                        backface,
+                        backface: hit.backface,
                     };
                 }
             });
@@ -1232,12 +1210,7 @@ mod tests {
                 assert!((to_far - 30.0).abs() < 0.2);
                 // A pixel on the large sphere must not have been able to see the small one.
                 let ray_dir = (p - iso.origin()).normalize();
-                let t = sphere.tri_mesh().cast_ray(
-                    &near.to_parry(),
-                    &Ray3::new(iso.origin(), ray_dir).to_parry(),
-                    f64::MAX,
-                    false,
-                );
+                let t = sphere.cast_ray_t(&Ray3::new(iso.origin(), ray_dir), f64::MAX, Some(&near));
                 assert!(t.is_none_or(|t| t > (p - iso.origin()).norm()));
             }
             assert!((hit.face() as usize) < buffer.face_count_of(hit.mesh() as usize));

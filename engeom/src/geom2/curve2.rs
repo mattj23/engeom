@@ -625,9 +625,16 @@ impl Curve2 {
         Curve2::from_points(&points, self.tol, false).unwrap()
     }
 
-    /// Create a convex polygon from the convex hull of the curve's vertices.
-    pub fn make_hull(&self) -> Option<ConvexPolygon> {
-        ConvexPolygon::from_convex_hull(points2_to_parry(self.points()))
+    /// The convex hull of the curve's vertices, as the hull's own points wound
+    /// counter-clockwise, or `None` if the vertices have no hull because they are all collinear.
+    ///
+    /// Every point of the result is a vertex of the curve rather than an invented one. To get the
+    /// indices of those vertices instead, use [`crate::geom2::hull::convex_hull_2d`].
+    ///
+    /// returns: `Option<Vec<Point2>>`
+    pub fn make_hull(&self) -> Option<Vec<Point2>> {
+        let hull = ConvexPolygon::from_convex_hull(points2_to_parry(self.points()))?;
+        Some(points2_from_parry(hull.points()).to_vec())
     }
 
     /// Clone the points of the curve into a new vector
@@ -1156,10 +1163,7 @@ pub mod tests {
     #[test]
     fn make_hull_returns_the_hull_wound_counter_clockwise() {
         let curve = dented_ring();
-        let hull = curve.make_hull().unwrap();
-        // `make_hull` still hands out a parry `ConvexPolygon`, so its points arrive in parry's
-        // vector type and the test converts them back before asserting on geometry.
-        let hull_points = points2_from_parry(hull.points()).to_vec();
+        let hull_points = curve.make_hull().unwrap();
 
         // The dent is excluded, so the hull is smaller than the curve
         assert!(
@@ -1198,7 +1202,7 @@ pub mod tests {
         let curve = dented_ring();
 
         let by_index = convex_hull_2d(curve.points());
-        let hull_points = points2_from_parry(curve.make_hull().unwrap().points()).to_vec();
+        let hull_points = curve.make_hull().unwrap();
         assert_eq!(by_index.len(), hull_points.len());
 
         // The same ring, but either may start at a different vertex of it

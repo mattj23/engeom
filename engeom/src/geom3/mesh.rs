@@ -56,6 +56,35 @@ use crate::io::{StlWriteOpts, write_stl_mesh};
 use crate::io::{read_tc_mesh_with_solidity_file, write_tc_mesh_with_solidity_file};
 use std::path::Path;
 
+/// What a ray struck on a mesh.
+///
+/// Every quantity but `face_index` is in the frame of the ray that was cast, so a mesh cast with a
+/// pose reports a normal in the same coordinates as the ray rather than in the mesh's own. The
+/// point of impact is `ray.point_at(hit.t)`, which the hit does not carry because it does not carry
+/// the ray.
+///
+/// Like [`MeshSurfPoint`], this has no link back to the mesh it came from, so `face_index` is
+/// invalid if the mesh is modified or if it is used against a different mesh.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MeshRayHit {
+    /// The parameter along the ray at which it struck the face. This is a distance only when the
+    /// ray's direction is a unit vector; otherwise it is in units of that direction's length.
+    pub t: f64,
+
+    /// The index of the face that was struck.
+    pub face_index: u32,
+
+    /// Whether the ray reached the back of the face rather than its front. A face's front is the
+    /// side its winding order points its normal out of.
+    pub backface: bool,
+
+    /// The unit normal of the side of the face that was struck, which always opposes the ray. A
+    /// front face hit reports the face's own normal; a back face hit reports it negated, so a
+    /// sensor reading this gets the surface as it sees it without having to check `backface`
+    /// first. The face's own normal is `if backface { -normal } else { normal }`.
+    pub normal: UnitVec3,
+}
+
 /// A struct that represents a point on the surface of a mesh, including the index of the face
 /// on which it lies, its barycentric coordinates, and the point/normal representation in space.
 /// This representation has no link back to the original mesh, so the face index and barycentric

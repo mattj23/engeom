@@ -610,3 +610,62 @@ Still the same three variants, and `Disjoint` still carries no distance.
   which predates this work. One bytemuck. Two hashbrowns: ours and parry's are both 0.17.2, but
   parry's own `spade 2.15.1` pulls 0.16.1, which we cannot pin away. Three simbas, none of whose
   types cross the boundary.
+
+## What increment 4 took back
+
+py-engeom was the stated target, but it was not the only consumer reaching past engeom into parry
+for a ray cast: `sensors/laser_profile.rs` and `sensors/camera/view_buffer.rs` did the same at five
+production sites between them, wanting some mixture of a pose, a normal, which side was struck, and
+a bare "is anything in the way" test. `Mesh3::cast_ray` offered only the last of those, locally, as
+a `(f64, u32)` tuple.
+
+`Mesh3` now answers a ray with a `MeshRayHit` carrying `t`, `face_index`, `backface` and `normal`,
+the same way a projection answers with a `MeshSurfPoint`. Three methods share it: `cast_ray`,
+`cast_ray_t` for the cheaper traversal that computes no normal, and the parallel `cast_rays`. All
+three take a `Ray3` rather than an origin and a unit direction, because `laser_profile`'s witness
+ray uses the direction's length as its scale (anything struck before `t = 1` is between the two
+points), which a unit direction cannot express. All three take `Option<&Iso3>`, matching
+`surface_closest_facing`.
+
+The normal follows parry's convention, which every one of the five callers already wanted: it is
+the normal of the side that was struck, so it opposes the ray, and a back face hit reports the
+face's own normal negated.
+
+`Curve2::make_hull` returns `Option<Vec<Point2>>`, the hull's own points wound counter-clockwise.
+Nothing used the `ConvexPolygon` it used to return beyond `points()`.
+
+Together these leave **no parry reference anywhere in `py-engeom`**, which no longer depends on
+either parry crate, and none in `engeom/src/sensors`.
+
+Two things the increment exposed rather than fixed:
+
+- **`cast_ray_from_inside_reports_the_back_face` could not see a back face.** The old signature
+  reported only a distance and a face index, so the test that named the back face had to settle for
+  checking that the face was one of the box's `+x` pair. It now asserts `backface` and the
+  direction of the reported normal, which is the first direct coverage contract 1 has on the mesh
+  side.
+- **`Mesh3::tri_mesh()` has no consumers outside the crate.** The plan called it the migration's one
+  real public API break, since it now hands out a glam-based `TriMesh`. It could instead become
+  `pub(crate)`, trading a silent type change for an explicit removal. That is a deliberate public
+  API decision and is left open.
+
+## The benchmark comparison, and why it did not answer the question
+
+glam is SIMD-oriented where the conversion shim is componentwise, so the plan called for measuring
+`kd_tree`, `view_buffer` and `mesh_decimate` across the bump rather than assuming the boundary cost
+was free. The run does not support a conclusion finer than "no large regression."
+
+`kd_tree` is the control, though not by design: its source and its benchmark are byte-identical
+either side of the bump, and nothing in its path converts anything. It therefore cannot have
+changed. It reported swings from 28% faster to 37% slower across its fourteen groups, which sets
+the noise floor for this machine at roughly that, and invalidates any reading inside that band.
+Two unrelated processes were using three cores for the whole run.
+
+What can be said: no benchmark regressed consistently. `view_buffer`, the ray-cast hot path the
+backface rework sits in, reported no change on both of its groups. `mesh_decimate` reported no
+change or small improvements on all seven, including an 12% improvement on `half_edge_round_trip`
+that is as likely to be noise as anything else.
+
+Getting a real number needs a quiet machine and interleaved before-and-after runs rather than two
+passes separated in time. Worth doing before anyone claims the shim is free; not worth blocking the
+migration on.

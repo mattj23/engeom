@@ -7,12 +7,10 @@
 //! and the Keyence LJ series.
 
 use crate::SurfacePoint3;
-use crate::common::{FromParry, ToParry};
 use crate::geom3::Ray3;
 use crate::na::Translation3;
 use crate::sensors::SimulatedPointSensor;
 use crate::{Iso3, Mesh3, Point3, PointCloud3, UnitVec3, Vector3};
-use parry3d_f64::query::RayCast;
 use std::f64::consts::PI;
 
 /// How far past edge-on (as the cosine of the angle between a normal and the direction to the
@@ -299,11 +297,7 @@ impl LaserProfile {
 //
 fn obstruction_limit(obstruction: Option<&Mesh3>, ray: &Ray3, iso: &Iso3) -> f64 {
     obstruction
-        .map(|ob| {
-            ob.tri_mesh()
-                .cast_ray(&iso.to_parry(), &ray.to_parry(), f64::MAX, false)
-                .unwrap_or(f64::MAX)
-        })
+        .map(|ob| ob.cast_ray_t(ray, f64::MAX, Some(iso)).unwrap_or(f64::MAX))
         .unwrap_or(f64::MAX)
 }
 
@@ -339,25 +333,21 @@ impl SimulatedPointSensor for LaserProfile {
             let range_limit = ob_limit.min(max_t);
 
             // Check if the emitted ray intersects with the target before the obstruction
-            if let Some(ri) = target.tri_mesh().cast_ray_and_get_normal(
-                &iso.to_parry(),
-                &ray.to_parry(),
-                range_limit,
-                false,
-            ) {
+            if let Some(hit) = target.cast_ray(&ray, range_limit, Some(iso)) {
                 // Check that we're at least at the minimum range
-                if ri.time_of_impact < min_t {
+                if hit.t < min_t {
                     continue;
                 }
 
-                // Check the normal to the emitted ray
-                let n = Vector3::from_parry(ri.normal) * -1.0;
+                // Check the normal to the emitted ray. The hit's normal opposes the ray, so
+                // negating it gives the direction the ray was travelling into the surface.
+                let n = -hit.normal.into_inner();
                 if ray.dir.angle(&n) > limit {
                     continue;
                 }
 
                 // Create the witness ray
-                let impact: Point3 = ray.point_at(ri.time_of_impact);
+                let impact: Point3 = ray.point_at(hit.t);
                 let witness = Ray3::new(emitter, impact - detector);
 
                 // Check if the witness ray intersects with the obstruction
@@ -367,16 +357,12 @@ impl SimulatedPointSensor for LaserProfile {
                 }
 
                 // Check if the witness ray intersects with the target before expected
-                if target
-                    .tri_mesh()
-                    .cast_ray(&iso.to_parry(), &witness.to_parry(), 1.0 - 1e-4, false)
-                    .is_some()
-                {
+                if target.cast_ray_t(&witness, 1.0 - 1e-4, Some(iso)).is_some() {
                     continue;
                 }
 
                 points.push(impact);
-                normals.push(UnitVec3::new_normalize(Vector3::from_parry(ri.normal)));
+                normals.push(hit.normal);
             }
         }
 
