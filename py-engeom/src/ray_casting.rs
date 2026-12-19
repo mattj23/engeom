@@ -1,3 +1,4 @@
+use crate::common::face_side_from_str;
 use crate::geom3::Iso3;
 use crate::mesh::Mesh3;
 use engeom::geom3::Ray3;
@@ -53,20 +54,22 @@ impl RayBundle3 {
         format!("<RayBundle3 n={}>", self.inner.len())
     }
 
-    #[pyo3(signature=(mesh, mesh_iso = None, angle = None))]
+    #[pyo3(signature=(mesh, mesh_iso = None, angle = None, face_side = "either"))]
     fn intersect_mesh<'py>(
         &self,
         py: Python<'py>,
         mesh: &Mesh3,
         mesh_iso: Option<&Iso3>,
         angle: Option<f64>,
+        face_side: &str,
     ) -> PyResult<Bound<'py, PyArrayDyn<f64>>> {
         let mut result = Vec::new();
         let iso = mesh_iso.map(|i| *i.get_inner());
+        let side = face_side_from_str(face_side)?;
 
         if let Some(angle_limit) = angle {
             for ray in self.inner.iter() {
-                if let Some(hit) = mesh.get_inner().cast_ray(ray, f64::MAX, iso.as_ref()) {
+                if let Some(hit) = mesh.get_inner().cast_ray(ray, f64::MAX, side, iso.as_ref()) {
                     // The hit's normal opposes the ray, so negating it gives the direction the
                     // ray was travelling into the surface.
                     let n = -hit.normal.into_inner();
@@ -77,7 +80,10 @@ impl RayBundle3 {
             }
         } else {
             for ray in self.inner.iter() {
-                if let Some(t) = mesh.get_inner().cast_ray_t(ray, f64::MAX, iso.as_ref()) {
+                if let Some(t) = mesh
+                    .get_inner()
+                    .cast_ray_t(ray, f64::MAX, side, iso.as_ref())
+                {
                     result.push(ray.point_at(t))
                 }
             }

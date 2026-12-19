@@ -1,6 +1,6 @@
 //! Distance queries and measurements on meshes
 
-use super::{Mesh3, MeshRayHit, MeshSurfPoint};
+use super::{FaceSide, Mesh3, MeshRayHit, MeshSurfPoint};
 use crate::common::barycentric::barycentric_point;
 use crate::common::points::{dist, finite_query_point};
 use crate::common::{FromParry, SplitResult, ToParry};
@@ -8,10 +8,22 @@ use crate::common::{IndexMask, PCoords};
 use crate::geom3::Ray3;
 use crate::{Iso3, Plane3, Point3, Result, SurfacePoint3, UnitVec3};
 use parry3d_f64::partitioning::BvhNode;
-use parry3d_f64::query::{PointProjection, PointQuery, PointQueryWithLocation, RayCast};
+use parry3d_f64::query::{
+    PointProjection, PointQuery, PointQueryWithLocation, RayCast, RayCullingMode,
+};
 use parry3d_f64::shape::{FeatureId, TrianglePointLocation};
 use rayon::prelude::*;
 use std::f64::consts::PI;
+
+/// The culling a one-sided cast needs, or `None` when both sides may be struck and the plain
+/// traversal will do.
+fn culling_of(side: FaceSide) -> Option<RayCullingMode> {
+    match side {
+        FaceSide::Either => None,
+        FaceSide::Front => Some(RayCullingMode::IgnoreBackfaces),
+        FaceSide::Back => Some(RayCullingMode::IgnoreFrontfaces),
+    }
+}
 
 impl Mesh3 {
     /// This is an extremely simple closest distance query that returns only the scalar distance
@@ -295,9 +307,10 @@ impl Mesh3 {
     /// Cast a ray against the mesh and report what the first surface it strikes is, or `None` if
     /// it strikes nothing within `max_t`.
     ///
-    /// Faces are struck from either side, and the hit says which. The reported face index is
-    /// always a valid index into `faces()`. The cast ignores `is_solid`, so a ray starting inside
-    /// a solid mesh reports the wall it reaches rather than zero.
+    /// `side` chooses which side of a face may be struck, and the hit says which side was reached.
+    /// The reported face index is always a valid index into `faces()`. The cast ignores
+    /// `is_solid`, so a ray starting inside a solid mesh reports the wall it reaches rather than
+    /// zero.
     ///
     /// The ray's direction need not be a unit vector. It sets the units of `max_t` and of the
     /// hit's `t`, which is useful when the interesting question is whether anything lies between
@@ -308,19 +321,34 @@ impl Mesh3 {
     ///
     /// * `ray`: the ray to cast
     /// * `max_t`: the largest parameter along the ray to consider
+    /// * `side`: which side of a face the ray may strike; see [`FaceSide`]
     /// * `transform`: the transform placing this mesh in the ray's coordinates, or `None` if the
     ///   two are already in the same frame
     ///
     /// returns: `Option<MeshRayHit>`
-    pub fn cast_ray(&self, ray: &Ray3, max_t: f64, transform: Option<&Iso3>) -> Option<MeshRayHit> {
-        let hit = match transform {
-            Some(iso) => {
+    pub fn cast_ray(
+        &self,
+        ray: &Ray3,
+        max_t: f64,
+        side: FaceSide,
+        transform: Option<&Iso3>,
+    ) -> Option<MeshRayHit> {
+        let hit = match (culling_of(side), transform) {
+            (None, Some(iso)) => {
                 self.shape
                     .cast_ray_and_get_normal(&iso.to_parry(), &ray.to_parry(), max_t, false)
             }
-            None => self
+            (None, None) => self
                 .shape
                 .cast_local_ray_and_get_normal(&ray.to_parry(), max_t, false),
+            (Some(culling), Some(iso)) => {
+                self.shape
+                    .cast_ray_with_culling(&iso.to_parry(), &ray.to_parry(), max_t, culling)
+            }
+            (Some(culling), None) => {
+                self.shape
+                    .cast_local_ray_with_culling(&ray.to_parry(), max_t, culling)
+            }
         }?;
 
         // The sub-shape of a trimesh is the triangle that was struck, from either side, and the
@@ -340,20 +368,33 @@ impl Mesh3 {
     /// respect: the traversal does not compute a normal. Use it when the cast is asking whether
     /// anything is in the way rather than what.
     ///
+    /// The saving applies to [`FaceSide::Either`] only. Culling a side needs each candidate face's
+    /// normal to decide whether it may be struck at all, so a one-sided cast costs what
+    /// [`Mesh3::cast_ray`] costs and merely discards the normal it computed.
+    ///
     /// # Arguments
     ///
     /// * `ray`: the ray to cast
     /// * `max_t`: the largest parameter along the ray to consider
+    /// * `side`: which side of a face the ray may strike; see [`FaceSide`]
     /// * `transform`: the transform placing this mesh in the ray's coordinates, or `None` if the
     ///   two are already in the same frame
     ///
     /// returns: `Option<f64>`
-    pub fn cast_ray_t(&self, ray: &Ray3, max_t: f64, transform: Option<&Iso3>) -> Option<f64> {
-        match transform {
-            Some(iso) => self
-                .shape
-                .cast_ray(&iso.to_parry(), &ray.to_parry(), max_t, false),
-            None => self.shape.cast_local_ray(&ray.to_parry(), max_t, false),
+    pub fn cast_ray_t(
+        &self,
+        ray: &Ray3,
+        max_t: f64,
+        side: FaceSide,
+        transform: Option<&Iso3>,
+    ) -> Option<f64> {
+        match (culling_of(side), transform) {
+            (None, Some(iso)) => {
+                self.shape
+                    .cast_ray(&iso.to_parry(), &ray.to_parry(), max_t, false)
+            }
+            (None, None) => self.shape.cast_local_ray(&ray.to_parry(), max_t, false),
+            (Some(_), _) => self.cast_ray(ray, max_t, side, transform).map(|h| h.t),
         }
     }
 
@@ -364,6 +405,7 @@ impl Mesh3 {
     ///
     /// * `rays`: the rays to cast
     /// * `max_t`: the largest parameter along each ray to consider
+    /// * `side`: which side of a face the rays may strike; see [`FaceSide`]
     /// * `transform`: the transform placing this mesh in the rays' coordinates, or `None` if the
     ///   two are already in the same frame
     ///
@@ -372,10 +414,11 @@ impl Mesh3 {
         &self,
         rays: &[Ray3],
         max_t: f64,
+        side: FaceSide,
         transform: Option<&Iso3>,
     ) -> Vec<Option<MeshRayHit>> {
         rays.par_iter()
-            .map(|r| self.cast_ray(r, max_t, transform))
+            .map(|r| self.cast_ray(r, max_t, side, transform))
             .collect()
     }
 
@@ -569,7 +612,12 @@ mod tests {
         // the pair is reported is not a promise, but it has to be one of them.
         let mesh = Mesh3::create_box(2.0, 2.0, 2.0, true);
         let hit = mesh
-            .cast_ray(&Ray3::new(Point3::origin(), Vector3::x()), f64::MAX, None)
+            .cast_ray(
+                &Ray3::new(Point3::origin(), Vector3::x()),
+                f64::MAX,
+                FaceSide::Either,
+                None,
+            )
             .unwrap();
         assert_relative_eq!(hit.t, 1.0, epsilon = 1e-12);
         assert!((hit.face_index as usize) < mesh.faces().len());
@@ -582,6 +630,151 @@ mod tests {
         for v in mesh.faces()[hit.face_index as usize] {
             assert_relative_eq!(mesh.points()[v as usize].x, 1.0, epsilon = 1e-12);
         }
+    }
+
+    /// Two parallel unit squares in the z = 1 and z = 0 planes, wound so that a ray travelling in
+    /// -z reaches the **back** of the near one and the **front** of the far one. Four faces, the
+    /// near pair first.
+    fn stacked_squares() -> Mesh3 {
+        let mut points = Vec::new();
+        let mut faces = Vec::new();
+        for (i, z) in [1.0, 0.0].into_iter().enumerate() {
+            let base = (i * 4) as u32;
+            points.extend_from_slice(&[
+                Point3::new(-1.0, -1.0, z),
+                Point3::new(1.0, -1.0, z),
+                Point3::new(1.0, 1.0, z),
+                Point3::new(-1.0, 1.0, z),
+            ]);
+
+            // The winding of [a, b, c] puts the normal along (b - a) x (c - a), which is +z for
+            // the order below. The near square is reversed so its normal points away from the ray.
+            if i == 0 {
+                faces.push([base, base + 2, base + 1]);
+                faces.push([base, base + 3, base + 2]);
+            } else {
+                faces.push([base, base + 1, base + 2]);
+                faces.push([base, base + 2, base + 3]);
+            }
+        }
+        Mesh3::new(points, faces, false)
+    }
+
+    /// A ray restricted to one side of a face passes through the faces it may not strike rather
+    /// than stopping at them, which is the whole point of the option: the surface behind is
+    /// reported instead of nothing.
+    #[test]
+    fn a_one_sided_cast_passes_through_the_side_it_may_not_strike() {
+        let mesh = stacked_squares();
+        let ray = Ray3::new(Point3::new(0.0, 0.0, 5.0), -Vector3::z());
+
+        // Either side: the near square, reached from behind.
+        let either = mesh
+            .cast_ray(&ray, f64::MAX, FaceSide::Either, None)
+            .expect("the nearest square must be struck");
+        assert_relative_eq!(either.t, 4.0, epsilon = 1e-12);
+        assert!(either.backface);
+        assert!(
+            (either.face_index as usize) < 2,
+            "the near pair comes first"
+        );
+
+        // Front faces only: the near square is passed through and the far one is struck.
+        let front = mesh
+            .cast_ray(&ray, f64::MAX, FaceSide::Front, None)
+            .expect("the far square must be struck through the near one");
+        assert_relative_eq!(front.t, 5.0, epsilon = 1e-12);
+        assert!(!front.backface);
+        assert!(
+            (front.face_index as usize) >= 2,
+            "the far pair comes second"
+        );
+        assert_relative_eq!(front.normal.into_inner(), Vector3::z(), epsilon = 1e-12);
+
+        // Back faces only: the near square again, and the far one is now the invisible side. The
+        // reported normal still opposes the ray, as it does for every hit.
+        let back = mesh
+            .cast_ray(&ray, f64::MAX, FaceSide::Back, None)
+            .expect("the near square must be struck");
+        assert_eq!(back.face_index, either.face_index);
+        assert_relative_eq!(back.t, 4.0, epsilon = 1e-12);
+        assert!(back.backface);
+        assert_relative_eq!(back.normal.into_inner(), Vector3::z(), epsilon = 1e-12);
+    }
+
+    /// A one-sided cast which finds nothing at all finds nothing, rather than falling back on the
+    /// side it was told to ignore.
+    #[test]
+    fn a_one_sided_cast_with_nothing_facing_it_misses() {
+        // One square only, wound away from the ray.
+        let mesh = Mesh3::new(
+            vec![
+                Point3::new(-1.0, -1.0, 0.0),
+                Point3::new(1.0, -1.0, 0.0),
+                Point3::new(1.0, 1.0, 0.0),
+            ],
+            vec![[0, 2, 1]],
+            false,
+        );
+        let ray = Ray3::new(Point3::new(0.0, -0.5, 5.0), -Vector3::z());
+
+        assert!(
+            mesh.cast_ray(&ray, f64::MAX, FaceSide::Either, None)
+                .is_some()
+        );
+        assert!(
+            mesh.cast_ray(&ray, f64::MAX, FaceSide::Back, None)
+                .is_some()
+        );
+        assert!(
+            mesh.cast_ray(&ray, f64::MAX, FaceSide::Front, None)
+                .is_none()
+        );
+    }
+
+    /// `cast_ray_t` reports the same parameter as `cast_ray` under every side, which is what lets
+    /// a caller use the cheap form for an occlusion test without changing the answer.
+    #[test]
+    fn cast_ray_t_agrees_with_cast_ray_under_every_side() {
+        let mesh = stacked_squares();
+        let ray = Ray3::new(Point3::new(0.0, 0.0, 5.0), -Vector3::z());
+
+        for side in [FaceSide::Either, FaceSide::Front, FaceSide::Back] {
+            let full = mesh.cast_ray(&ray, f64::MAX, side, None).map(|h| h.t);
+            let cheap = mesh.cast_ray_t(&ray, f64::MAX, side, None);
+            assert_eq!(full, cheap, "{side:?} disagreed");
+        }
+    }
+
+    /// A transform places the mesh in the ray's frame, and the side a face presents is a property
+    /// of the posed geometry, so a rotation that turns a square around turns its visible side
+    /// around with it.
+    #[test]
+    fn a_one_sided_cast_reads_the_side_after_the_transform() {
+        let mesh = stacked_squares();
+        let ray = Ray3::new(Point3::new(0.0, 0.0, 5.0), -Vector3::z());
+
+        // Turning the mesh over about x carries the near square to z = -1 and leaves the far one
+        // at z = 0, and rotates both normals: the near square now faces the ray and the far one
+        // faces away. So the square the ray reached from behind is the only one it may strike, and
+        // it is now the further of the two.
+        let flip = Iso3::rotation(Vector3::x() * PI);
+        let front = mesh
+            .cast_ray(&ray, f64::MAX, FaceSide::Front, Some(&flip))
+            .expect("the turned-over square must face the ray");
+        assert_relative_eq!(front.t, 6.0, epsilon = 1e-12);
+        assert!(!front.backface);
+        assert!(
+            (front.face_index as usize) < 2,
+            "the originally near pair is the one now facing the ray"
+        );
+
+        // The square at z = 0 is nearer, and either side would have found it first.
+        let either = mesh
+            .cast_ray(&ray, f64::MAX, FaceSide::Either, Some(&flip))
+            .expect("the nearer square must be struck");
+        assert_relative_eq!(either.t, 5.0, epsilon = 1e-12);
+        assert!(either.backface);
     }
 
     fn box2() -> Mesh3 {
@@ -1193,10 +1386,20 @@ mod tests {
             let below = Point3::new(x, y, -1.0);
 
             let front = mesh
-                .cast_ray(&Ray3::new(above, -Vector3::z()), 10.0, None)
+                .cast_ray(
+                    &Ray3::new(above, -Vector3::z()),
+                    10.0,
+                    FaceSide::Either,
+                    None,
+                )
                 .expect("the ray from above must hit the square");
             let back = mesh
-                .cast_ray(&Ray3::new(below, Vector3::z()), 10.0, None)
+                .cast_ray(
+                    &Ray3::new(below, Vector3::z()),
+                    10.0,
+                    FaceSide::Either,
+                    None,
+                )
                 .expect("the ray from below must hit the square");
 
             assert_eq!(front.face_index, expected);
@@ -1231,7 +1434,7 @@ mod tests {
         ] {
             let ray = Ray3::new(origin, out.normalize());
             let hit = mesh
-                .cast_ray(&ray, 10.0, None)
+                .cast_ray(&ray, 10.0, FaceSide::Either, None)
                 .expect("a ray from the center must reach a wall");
             assert_hit_is_on_its_face(&mesh, &ray, hit);
             assert!(hit.backface, "every wall is reached from the inside");
@@ -1250,7 +1453,7 @@ mod tests {
 
         let mut hits = 0;
         for ray in &rays {
-            if let Some(hit) = mesh.cast_ray(ray, f64::MAX, None) {
+            if let Some(hit) = mesh.cast_ray(ray, f64::MAX, FaceSide::Either, None) {
                 assert_hit_is_on_its_face(&mesh, ray, hit);
                 hits += 1;
             }
@@ -1266,8 +1469,14 @@ mod tests {
         // A ray turned around misses, and so does one cut short of the surface
         let ray = rays[0];
         let reversed = Ray3::new(ray.origin, -ray.dir);
-        assert!(mesh.cast_ray(&reversed, f64::MAX, None).is_none());
-        assert!(mesh.cast_ray(&ray, 1.0e-6, None).is_none());
+        assert!(
+            mesh.cast_ray(&reversed, f64::MAX, FaceSide::Either, None)
+                .is_none()
+        );
+        assert!(
+            mesh.cast_ray(&ray, 1.0e-6, FaceSide::Either, None)
+                .is_none()
+        );
     }
 
     #[test]
@@ -1275,11 +1484,11 @@ mod tests {
         let mesh = stanford_bun_4();
         let rays = inward_rays(&mesh);
 
-        let batch = mesh.cast_rays(&rays, f64::MAX, None);
+        let batch = mesh.cast_rays(&rays, f64::MAX, FaceSide::Either, None);
         assert_eq!(batch.len(), rays.len());
 
         for (i, ray) in rays.iter().enumerate() {
-            let single = mesh.cast_ray(ray, f64::MAX, None);
+            let single = mesh.cast_ray(ray, f64::MAX, FaceSide::Either, None);
             match (single, batch[i]) {
                 (None, None) => {}
                 (Some(a), Some(b)) => {

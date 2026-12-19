@@ -786,3 +786,31 @@ Three items are small and self-contained: `query::distance`, the `section.rs` do
 the `offset_points_copy` refit. 2D containment is increment 5 as already planned, now with a
 recommended path through it. Ray culling is the only item that changes what a query means, so it
 wants a decision before it wants code.
+
+### What became of the survey's six
+
+The three small ones landed together: `query::distance`, the `section.rs` correction, and the
+`offset_points_copy` refit, with the measurement behind the refit in its comment.
+
+Ray culling landed next, as an option rather than a behavior. `FaceSide::{Either, Front, Back}`
+is a parameter on `Mesh3::cast_ray`, `cast_ray_t` and `cast_rays`; `LaserProfile` carries one as a
+field defaulting to `Front`, and `ViewBuffer::render` and `render_scene` take one, which the Python
+binding defaults to `"front"`. The reason it is an option is that culling helps in one case and
+hurts in the other: where the nearest hit is a back face, either the sensor sits inside a closed
+solid, in which case reporting the inner wall is wrong, or the target is a single open sheet seen
+from behind, in which case reporting it is right, because a thin sheet is visible from both sides.
+
+Two things the work turned up. The laser profile's `angle_limit` could not have caught a back face:
+the hit's normal always opposes the emitted ray, so the angle it tests is below a right angle
+whatever side was struck, and a surface measured through its back arrived looking like any other.
+And a degenerate face is struck by no ray under any side, because the triangle's own ray test
+rejects a zero normal before culling is consulted; the first draft of the `FaceSide` doc claimed
+otherwise and was corrected against parry's source.
+
+Culling is also not a cost. A third arm in the `view_buffer` benchmark renders the same scene front
+faces only, in the same run as the two-sided arm: 13.9 ms against 14.6 ms on a closed mesh, because
+the sign of a cross product's dot with the ray rejects a back-facing triangle before the full
+triangle test runs.
+
+Still open: 2D containment, which is increment 5 as planned, and `ShapeIntersection`'s subshapes
+for `MeshCollisionSet`.

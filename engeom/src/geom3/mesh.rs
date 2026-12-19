@@ -85,6 +85,31 @@ pub struct MeshRayHit {
     pub normal: UnitVec3,
 }
 
+/// Which side of a face a ray cast may strike.
+///
+/// A face's front is the side its winding order points its normal out of. Restricting a cast to one
+/// side does not merely discard a hit on the other: the ray carries on through the face it is not
+/// allowed to strike and reports whatever lies behind it, which is what a sensor looking at a
+/// surface from the outside wants.
+///
+/// This does not decide what happens to a face with no normal, which is to say a degenerate one. No
+/// ray strikes such a face under any of these, because the triangle's own ray test rejects a zero
+/// normal before the side is ever consulted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FaceSide {
+    /// Either side, whichever is nearer. The hit's `backface` says which was reached.
+    #[default]
+    Either,
+
+    /// Only the side a face's winding points its normal out of. The ray passes through the back of
+    /// a face as though it were not there.
+    Front,
+
+    /// Only the side a face's winding points its normal away from. The ray passes through the front
+    /// of a face as though it were not there.
+    Back,
+}
+
 /// A struct that represents a point on the surface of a mesh, including the index of the face
 /// on which it lies, its barycentric coordinates, and the point/normal representation in space.
 /// This representation has no link back to the original mesh, so the face index and barycentric

@@ -5,7 +5,7 @@ use super::Camera;
 use crate::common::IndexMask;
 use crate::geom3::IsoExtensions3;
 use crate::geom3::Ray3;
-use crate::geom3::mesh::MeshRayHit;
+use crate::geom3::mesh::{FaceSide, MeshRayHit};
 use crate::na::DMatrix;
 use crate::raster2::{Point2I, RasterMask};
 use crate::{Iso3, Mesh3, Point3, PointCloud3, SurfacePoint3, UnitVec3, Vector3};
@@ -93,6 +93,16 @@ impl ViewBuffer {
     /// * `obstruction`: an optional mesh that can block the target without being recorded. A
     ///   pixel whose view passes through the obstruction is left empty, like a pixel that saw no
     ///   surface.
+    /// * `face_side`: which side of the target's faces a pixel may record. [`FaceSide::Front`]
+    ///   renders what a camera looking at an opaque part sees: where a ray would reach the inside
+    ///   of a wall it carries on to the surface behind, so no pixel records a back face and
+    ///   [`PixelHit::is_backface`] is false throughout. [`FaceSide::Either`] records whichever
+    ///   face is nearest, back face included, which is what a target that is a single open sheet
+    ///   wants, and leaves the backface filtering on
+    ///   [`ViewBuffer::face_mask_usable`] to do its work.
+    ///
+    /// An obstruction is read from either side whatever `face_side` is, because something in the
+    /// way blocks the view however it is wound.
     ///
     /// returns: ViewBuffer
     pub fn render(
@@ -100,16 +110,17 @@ impl ViewBuffer {
         iso: &Iso3,
         target: &Mesh3,
         obstruction: Option<&Mesh3>,
+        face_side: FaceSide,
     ) -> Self {
         // The rays and the meshes are both in world coordinates, so the shapes need no pose of
         // their own.
         Self::cast_pixels(camera, iso, vec![target.faces().len()], |ray| {
-            let hit = target.cast_ray(ray, f64::MAX, None)?;
+            let hit = target.cast_ray(ray, f64::MAX, face_side, None)?;
 
             // The obstruction only matters nearer than the surface that was found, so the second
             // cast is bounded by the first.
             if let Some(ob) = obstruction
-                && ob.cast_ray_t(ray, hit.t, None).is_some()
+                && ob.cast_ray_t(ray, hit.t, FaceSide::Either, None).is_some()
             {
                 return None;
             }
@@ -135,9 +146,16 @@ impl ViewBuffer {
     /// * `iso`: the camera-to-world transform placing the camera in the scene
     /// * `scene`: the meshes to render, each paired with the transform from its own coordinates
     ///   to world coordinates
+    /// * `face_side`: which side of a face a pixel may record, applied to every mesh in the scene.
+    ///   See [`ViewBuffer::render`].
     ///
     /// returns: ViewBuffer
-    pub fn render_scene(camera: &Camera, iso: &Iso3, scene: &[(&Mesh3, Iso3)]) -> Self {
+    pub fn render_scene(
+        camera: &Camera,
+        iso: &Iso3,
+        scene: &[(&Mesh3, Iso3)],
+        face_side: FaceSide,
+    ) -> Self {
         let face_counts = scene.iter().map(|(m, _)| m.faces().len()).collect();
 
         Self::cast_pixels(camera, iso, face_counts, |ray| {
@@ -146,7 +164,7 @@ impl ViewBuffer {
                 // Each cast is bounded by the nearest hit so far, so a mesh entirely behind it is
                 // rejected early in the traversal.
                 let max_t = best.as_ref().map_or(f64::MAX, |(h, _)| h.t);
-                if let Some(hit) = mesh.cast_ray(ray, max_t, Some(pose))
+                if let Some(hit) = mesh.cast_ray(ray, max_t, face_side, Some(pose))
                     && hit.t < max_t
                 {
                     best = Some((hit, id as u32));
@@ -625,7 +643,13 @@ mod tests {
         // A camera looking straight down at a flat plane should record the same depth at every
         // pixel, even at the corners where the ray is longer than the depth.
         let cam = wide_camera();
-        let buffer = ViewBuffer::render(&cam, &looking_down(500.0), &square(1000.0), None);
+        let buffer = ViewBuffer::render(
+            &cam,
+            &looking_down(500.0),
+            &square(1000.0),
+            None,
+            FaceSide::Either,
+        );
 
         assert_eq!(buffer.hit_count(), 101 * 101);
         assert_relative_eq!(buffer.hit_fraction(), 1.0, epsilon = 1e-12);
@@ -646,7 +670,13 @@ mod tests {
     fn misses_are_recorded_as_nan() {
         // A square smaller than the field of view leaves the edges of the frame empty
         let cam = test_camera();
-        let buffer = ViewBuffer::render(&cam, &looking_down(500.0), &square(1.0), None);
+        let buffer = ViewBuffer::render(
+            &cam,
+            &looking_down(500.0),
+            &square(1.0),
+            None,
+            FaceSide::Either,
+        );
 
         assert!(buffer.at(Point2I::new(50, 50)).is_some());
         assert!(buffer.depth_at(Point2I::new(0, 0)).is_nan());
@@ -665,7 +695,7 @@ mod tests {
     fn world_points_land_on_the_surface_and_reproject_to_their_own_pixel() {
         let cam = test_camera();
         let iso = looking_down(500.0);
-        let buffer = ViewBuffer::render(&cam, &iso, &square(1000.0), None);
+        let buffer = ViewBuffer::render(&cam, &iso, &square(1000.0), None, FaceSide::Either);
 
         for p in [
             Point2I::new(50, 50),
@@ -687,7 +717,13 @@ mod tests {
     #[test]
     fn normals_face_the_camera_on_a_front_face() {
         let cam = test_camera();
-        let buffer = ViewBuffer::render(&cam, &looking_down(500.0), &square(1000.0), None);
+        let buffer = ViewBuffer::render(
+            &cam,
+            &looking_down(500.0),
+            &square(1000.0),
+            None,
+            FaceSide::Either,
+        );
         let hit = buffer.at(Point2I::new(50, 50)).unwrap();
 
         // The square is wound toward +z and the camera is above it, so this is a front face and
@@ -704,7 +740,13 @@ mod tests {
         // The same square seen from below is a back face. Its normal is reported reversed so
         // that it still faces the camera, and the flag records that it was reversed.
         let cam = test_camera();
-        let buffer = ViewBuffer::render(&cam, &looking_down(-500.0), &square(1000.0), None);
+        let buffer = ViewBuffer::render(
+            &cam,
+            &looking_down(-500.0),
+            &square(1000.0),
+            None,
+            FaceSide::Either,
+        );
         let hit = buffer.at(Point2I::new(50, 50)).unwrap();
 
         assert!(hit.is_backface());
@@ -722,7 +764,13 @@ mod tests {
         // A square that covers only part of the frame: the mask must agree with the hit count,
         // be true where the square is, and be false in a corner that looks past it.
         let cam = test_camera();
-        let buffer = ViewBuffer::render(&cam, &looking_down(500.0), &square(2.0), None);
+        let buffer = ViewBuffer::render(
+            &cam,
+            &looking_down(500.0),
+            &square(2.0),
+            None,
+            FaceSide::Either,
+        );
         let mask = buffer.hit_mask();
 
         assert_eq!(mask.width(), buffer.width());
@@ -743,7 +791,7 @@ mod tests {
             &Vector3::z(),
         )
         .unwrap();
-        let buffer = ViewBuffer::render(&cam, &iso, &square(1000.0), None);
+        let buffer = ViewBuffer::render(&cam, &iso, &square(1000.0), None, FaceSide::Either);
         let hit = buffer.at(Point2I::new(50, 50)).unwrap();
 
         assert_relative_eq!(hit.incidence(), std::f64::consts::FRAC_PI_4, epsilon = 1e-9);
@@ -759,7 +807,7 @@ mod tests {
         let mut both = square(1000.0);
         both.append_in_place(&near).unwrap();
 
-        let buffer = ViewBuffer::render(&cam, &looking_down(500.0), &both, None);
+        let buffer = ViewBuffer::render(&cam, &looking_down(500.0), &both, None, FaceSide::Either);
         assert_relative_eq!(buffer.depth_at(Point2I::new(50, 50)), 400.0, epsilon = 1e-9);
     }
 
@@ -773,8 +821,8 @@ mod tests {
         let mut blocker = square(2.0);
         blocker.transform_in_place(&Iso3::from_translation(0.0, 0.0, 250.0));
 
-        let clear = ViewBuffer::render(&cam, &iso, &target, None);
-        let blocked = ViewBuffer::render(&cam, &iso, &target, Some(&blocker));
+        let clear = ViewBuffer::render(&cam, &iso, &target, None, FaceSide::Either);
+        let blocked = ViewBuffer::render(&cam, &iso, &target, Some(&blocker), FaceSide::Either);
 
         // The center is lost to the blocker
         assert!(clear.at(Point2I::new(50, 50)).is_some());
@@ -787,7 +835,7 @@ mod tests {
         // A blocker behind the target changes nothing
         let mut behind = square(2.0);
         behind.transform_in_place(&Iso3::from_translation(0.0, 0.0, -250.0));
-        let unblocked = ViewBuffer::render(&cam, &iso, &target, Some(&behind));
+        let unblocked = ViewBuffer::render(&cam, &iso, &target, Some(&behind), FaceSide::Either);
         assert_eq!(unblocked.hit_count(), clear.hit_count());
     }
 
@@ -799,11 +847,23 @@ mod tests {
             Sensor::new(21, 21, 0.01).unwrap(),
             ThinLens::new(50.0, 2.8, 500.0).unwrap(),
         );
-        let buffer = ViewBuffer::render(&cam, &looking_down(500.0), &square(1000.0), None);
+        let buffer = ViewBuffer::render(
+            &cam,
+            &looking_down(500.0),
+            &square(1000.0),
+            None,
+            FaceSide::Either,
+        );
         let hit = buffer.at(Point2I::new(10, 10)).unwrap();
         assert_relative_eq!(hit.coc_px(), 0.0, epsilon = 1e-9);
 
-        let far = ViewBuffer::render(&cam, &looking_down(600.0), &square(1000.0), None);
+        let far = ViewBuffer::render(
+            &cam,
+            &looking_down(600.0),
+            &square(1000.0),
+            None,
+            FaceSide::Either,
+        );
         let far_hit = far.at(Point2I::new(10, 10)).unwrap();
         assert_relative_eq!(
             far_hit.coc_px(),
@@ -816,7 +876,13 @@ mod tests {
     #[test]
     fn matrices_are_laid_out_by_row_and_mark_misses() {
         let cam = test_camera();
-        let buffer = ViewBuffer::render(&cam, &looking_down(500.0), &square(1.0), None);
+        let buffer = ViewBuffer::render(
+            &cam,
+            &looking_down(500.0),
+            &square(1.0),
+            None,
+            FaceSide::Either,
+        );
 
         let depth = buffer.to_depth_matrix();
         assert_eq!(depth.nrows(), 101);
@@ -841,7 +907,13 @@ mod tests {
     #[test]
     fn pixel_coordinates_round_trip_through_the_iterator() {
         let cam = test_camera();
-        let buffer = ViewBuffer::render(&cam, &looking_down(500.0), &square(1.0), None);
+        let buffer = ViewBuffer::render(
+            &cam,
+            &looking_down(500.0),
+            &square(1.0),
+            None,
+            FaceSide::Either,
+        );
 
         assert_eq!(buffer.iter_hits().count(), buffer.hit_count());
 
@@ -855,7 +927,13 @@ mod tests {
     #[test]
     fn point_cloud_carries_the_hits_with_their_normals() {
         let cam = test_camera();
-        let buffer = ViewBuffer::render(&cam, &looking_down(500.0), &square(1.0), None);
+        let buffer = ViewBuffer::render(
+            &cam,
+            &looking_down(500.0),
+            &square(1.0),
+            None,
+            FaceSide::Either,
+        );
         let cloud = buffer.to_point_cloud();
 
         assert_eq!(cloud.point_count(), buffer.hit_count());
@@ -874,7 +952,8 @@ mod tests {
         let target = square(1000.0);
 
         // Rendered from the camera's own focus distance, so the view is genuinely in focus
-        let buffer = ViewBuffer::render(&cam, &looking_down(1000.0), &target, None);
+        let buffer =
+            ViewBuffer::render(&cam, &looking_down(1000.0), &target, None, FaceSide::Either);
 
         // Both triangles of the square fill the frame, so both are seen
         let mask = buffer.face_mask();
@@ -892,7 +971,13 @@ mod tests {
     #[test]
     fn no_criteria_reproduces_the_plain_face_mask() {
         let cam = test_camera();
-        let buffer = ViewBuffer::render(&cam, &looking_down(1000.0), &square(1000.0), None);
+        let buffer = ViewBuffer::render(
+            &cam,
+            &looking_down(1000.0),
+            &square(1000.0),
+            None,
+            FaceSide::Either,
+        );
         let plain = buffer.face_mask();
         let usable = buffer.face_mask_usable(None, None, true);
         assert_eq!(plain.count_true(), usable.count_true());
@@ -904,13 +989,25 @@ mod tests {
         // test_camera is focused at 1000, so rendering the plane there is sharp and rendering it
         // at 500 is not
         let cam = test_camera();
-        let sharp = ViewBuffer::render(&cam, &looking_down(1000.0), &square(1000.0), None);
+        let sharp = ViewBuffer::render(
+            &cam,
+            &looking_down(1000.0),
+            &square(1000.0),
+            None,
+            FaceSide::Either,
+        );
         assert_eq!(
             sharp.face_mask_usable(Some(1.0), None, false).count_true(),
             2
         );
 
-        let blurred = ViewBuffer::render(&cam, &looking_down(500.0), &square(1000.0), None);
+        let blurred = ViewBuffer::render(
+            &cam,
+            &looking_down(500.0),
+            &square(1000.0),
+            None,
+            FaceSide::Either,
+        );
         assert!(blurred.at(Point2I::new(50, 50)).unwrap().coc_px() > 1.0);
         assert_eq!(
             blurred
@@ -925,7 +1022,13 @@ mod tests {
         // The comparison is inclusive, so asking for zero blur returns the pixels which have
         // none rather than returning nothing at all.
         let cam = test_camera();
-        let buffer = ViewBuffer::render(&cam, &looking_down(1000.0), &square(1000.0), None);
+        let buffer = ViewBuffer::render(
+            &cam,
+            &looking_down(1000.0),
+            &square(1000.0),
+            None,
+            FaceSide::Either,
+        );
         assert_eq!(
             buffer.face_mask_usable(Some(0.0), None, false).count_true(),
             2
@@ -941,7 +1044,7 @@ mod tests {
             &Vector3::z(),
         )
         .unwrap();
-        let buffer = ViewBuffer::render(&cam, &iso, &square(1000.0), None);
+        let buffer = ViewBuffer::render(&cam, &iso, &square(1000.0), None, FaceSide::Either);
 
         let limit = std::f64::consts::FRAC_PI_4;
         assert_eq!(
@@ -961,16 +1064,88 @@ mod tests {
     #[test]
     fn backfaces_are_excluded_unless_allowed() {
         let cam = test_camera();
-        let buffer = ViewBuffer::render(&cam, &looking_down(-1000.0), &square(1000.0), None);
+        let buffer = ViewBuffer::render(
+            &cam,
+            &looking_down(-1000.0),
+            &square(1000.0),
+            None,
+            FaceSide::Either,
+        );
         assert!(buffer.at(Point2I::new(50, 50)).unwrap().is_backface());
         assert_eq!(buffer.face_mask_usable(None, None, false).count_true(), 0);
         assert_eq!(buffer.face_mask_usable(None, None, true).count_true(), 2);
     }
 
+    /// Rendering front faces only is not the same as filtering back faces out afterwards: the ray
+    /// carries on past the face it may not strike and records what is behind it. Where nothing is
+    /// behind it, the pixel is a miss.
+    #[test]
+    fn rendering_front_faces_only_looks_past_a_back_face() {
+        let cam = test_camera();
+
+        // A square seen from below presents its back to the camera. Either side records it and
+        // leaves `face_mask_usable` to reject it; front faces only records nothing at all, since
+        // there is no surface behind it.
+        let iso = looking_down(-1000.0);
+        let either = ViewBuffer::render(&cam, &iso, &square(1000.0), None, FaceSide::Either);
+        assert!(either.at(Point2I::new(50, 50)).unwrap().is_backface());
+        assert_eq!(either.face_mask_usable(None, None, false).count_true(), 0);
+
+        let front = ViewBuffer::render(&cam, &iso, &square(1000.0), None, FaceSide::Front);
+        assert_eq!(front.hit_count(), 0);
+
+        // Now put a second square behind the first, facing the camera. Either side still stops at
+        // the nearer back face and the usable mask throws the pixel away, which loses the surface
+        // that was visible behind it. Front faces only reports that surface.
+        //
+        // The near square is at z = 0 wound toward +z, so the camera below sees its back. The far
+        // square is at z = 100, a hundred further from the camera, wound toward -z so the camera
+        // sees its front.
+        let s = 1000.0;
+        let target = Mesh3::new(
+            vec![
+                Point3::new(-s, -s, 0.0),
+                Point3::new(s, -s, 0.0),
+                Point3::new(s, s, 0.0),
+                Point3::new(-s, s, 0.0),
+                Point3::new(-s, -s, 100.0),
+                Point3::new(s, -s, 100.0),
+                Point3::new(s, s, 100.0),
+                Point3::new(-s, s, 100.0),
+            ],
+            vec![[0, 1, 2], [0, 2, 3], [4, 6, 5], [4, 7, 6]],
+            false,
+        );
+
+        let either = ViewBuffer::render(&cam, &iso, &target, None, FaceSide::Either);
+        let near = either.at(Point2I::new(50, 50)).unwrap();
+        assert!(near.is_backface());
+        assert_relative_eq!(near.depth(), 1000.0, epsilon = 1e-9);
+        assert_eq!(either.face_mask_usable(None, None, false).count_true(), 0);
+
+        let front = ViewBuffer::render(&cam, &iso, &target, None, FaceSide::Front);
+        let far = front.at(Point2I::new(50, 50)).unwrap();
+        assert!(!far.is_backface());
+        assert_relative_eq!(far.depth(), 1100.0, epsilon = 1e-9);
+
+        // Every pixel of a front-only render is a front face, so the backface filter has nothing
+        // left to do and the two masks agree.
+        assert_eq!(
+            front.face_mask_usable(None, None, false).count_true(),
+            front.face_mask_usable(None, None, true).count_true()
+        );
+    }
+
     #[test]
     fn the_numeric_mask_agrees_with_the_equivalent_predicate() {
         let cam = test_camera();
-        let buffer = ViewBuffer::render(&cam, &looking_down(900.0), &square(1000.0), None);
+        let buffer = ViewBuffer::render(
+            &cam,
+            &looking_down(900.0),
+            &square(1000.0),
+            None,
+            FaceSide::Either,
+        );
 
         for (coc, inc, back) in [
             (Some(5.0), None, true),
@@ -997,7 +1172,7 @@ mod tests {
             &Vector3::y(),
         )
         .unwrap();
-        let buffer = ViewBuffer::render(&cam, &iso, &square(1000.0), None);
+        let buffer = ViewBuffer::render(&cam, &iso, &square(1000.0), None, FaceSide::Either);
         let mask = buffer.face_mask_usable(None, None, true);
         assert_eq!(mask.len(), 2);
         assert_eq!(mask.count_true(), 0);
@@ -1024,6 +1199,7 @@ mod tests {
             .unwrap(),
             &target,
             None,
+            FaceSide::Either,
         );
         let right = ViewBuffer::render(
             &cam,
@@ -1035,6 +1211,7 @@ mod tests {
             .unwrap(),
             &target,
             None,
+            FaceSide::Either,
         );
 
         let left_mask = left.face_mask();
@@ -1053,8 +1230,14 @@ mod tests {
         let iso = looking_down(500.0);
         let target = square(3.0);
 
-        let full = ViewBuffer::render(&cam, &iso, &target, None);
-        let preview = ViewBuffer::render(&cam.rescaled(0.2).unwrap(), &iso, &target, None);
+        let full = ViewBuffer::render(&cam, &iso, &target, None, FaceSide::Either);
+        let preview = ViewBuffer::render(
+            &cam.rescaled(0.2).unwrap(),
+            &iso,
+            &target,
+            None,
+            FaceSide::Either,
+        );
 
         assert_eq!(preview.width(), 20);
         assert_eq!(preview.height(), 20);
@@ -1096,8 +1279,8 @@ mod tests {
         // And a rendered view reports the blur of the camera it was rendered through
         let target = square(1000.0);
         let iso = looking_down(500.0);
-        let full_view = ViewBuffer::render(&cam, &iso, &target, None);
-        let preview_view = ViewBuffer::render(&preview, &iso, &target, None);
+        let full_view = ViewBuffer::render(&cam, &iso, &target, None, FaceSide::Either);
+        let preview_view = ViewBuffer::render(&preview, &iso, &target, None, FaceSide::Either);
         assert_relative_eq!(
             full_view.at(Point2I::new(50, 50)).unwrap().coc_px(),
             full_blur,
@@ -1114,7 +1297,7 @@ mod tests {
     fn buffer_keeps_the_camera_and_pose_it_was_rendered_from() {
         let cam = test_camera();
         let iso = looking_down(500.0);
-        let buffer = ViewBuffer::render(&cam, &iso, &square(1000.0), None);
+        let buffer = ViewBuffer::render(&cam, &iso, &square(1000.0), None, FaceSide::Either);
 
         assert_eq!(*buffer.camera(), cam);
         assert_relative_eq!(buffer.iso().origin(), iso.origin(), epsilon = 1e-12);
@@ -1133,7 +1316,7 @@ mod tests {
             &Vector3::y(),
         )
         .unwrap();
-        let buffer = ViewBuffer::render(&cam, &iso, &square(1000.0), None);
+        let buffer = ViewBuffer::render(&cam, &iso, &square(1000.0), None, FaceSide::Either);
 
         assert_eq!(buffer.hit_count(), 0);
         assert_relative_eq!(buffer.hit_fraction(), 0.0, epsilon = 1e-12);
@@ -1160,11 +1343,18 @@ mod tests {
             -aabb.center().z,
         ));
 
-        let single = ViewBuffer::render(&cam.rescaled(0.5).unwrap(), &iso, &scaled, None);
+        let single = ViewBuffer::render(
+            &cam.rescaled(0.5).unwrap(),
+            &iso,
+            &scaled,
+            None,
+            FaceSide::Either,
+        );
         let scene = ViewBuffer::render_scene(
             &cam.rescaled(0.5).unwrap(),
             &iso,
             &[(&scaled, Iso3::identity())],
+            FaceSide::Either,
         );
 
         assert!(single.hit_count() > 0);
@@ -1195,7 +1385,12 @@ mod tests {
         let far = Iso3::translation(0.0, 0.0, 0.0);
         let near = Iso3::translation(0.0, 0.0, 100.0);
         let big = Mesh3::create_sphere(30.0, 0.05).unwrap();
-        let buffer = ViewBuffer::render_scene(&cam, &iso, &[(&big, far), (&sphere, near)]);
+        let buffer = ViewBuffer::render_scene(
+            &cam,
+            &iso,
+            &[(&big, far), (&sphere, near)],
+            FaceSide::Either,
+        );
 
         assert_eq!(buffer.mesh_count(), 2);
         let mut seen = [0usize; 2];
@@ -1210,7 +1405,12 @@ mod tests {
                 assert!((to_far - 30.0).abs() < 0.2);
                 // A pixel on the large sphere must not have been able to see the small one.
                 let ray_dir = (p - iso.origin()).normalize();
-                let t = sphere.cast_ray_t(&Ray3::new(iso.origin(), ray_dir), f64::MAX, Some(&near));
+                let t = sphere.cast_ray_t(
+                    &Ray3::new(iso.origin(), ray_dir),
+                    f64::MAX,
+                    FaceSide::Either,
+                    Some(&near),
+                );
                 assert!(t.is_none_or(|t| t > (p - iso.origin()).norm()));
             }
             assert!((hit.face() as usize) < buffer.face_count_of(hit.mesh() as usize));
@@ -1231,7 +1431,7 @@ mod tests {
     #[test]
     fn an_empty_scene_is_all_misses() {
         let cam = test_camera();
-        let buffer = ViewBuffer::render_scene(&cam, &looking_down(500.0), &[]);
+        let buffer = ViewBuffer::render_scene(&cam, &looking_down(500.0), &[], FaceSide::Either);
         assert_eq!(buffer.hit_count(), 0);
         assert_eq!(buffer.mesh_count(), 0);
         assert_eq!(buffer.target_face_count(), 0);
@@ -1269,7 +1469,7 @@ mod tests {
         // buffer recorded that same point at that pixel.
         let cam = test_camera();
         let iso = looking_down(500.0);
-        let buffer = ViewBuffer::render(&cam, &iso, &square(1000.0), None);
+        let buffer = ViewBuffer::render(&cam, &iso, &square(1000.0), None, FaceSide::Either);
 
         let world = Point3::new(3.0, -2.0, 0.0);
         let px: Point2 = cam.project(&world, &iso).unwrap();

@@ -16,6 +16,19 @@ pub fn angle_dir_from_str(s: &str) -> PyResult<engeom::common::AngleDir> {
     }
 }
 
+/// Parse the string token naming which side of a face a ray cast may strike.
+pub fn face_side_from_str(s: &str) -> PyResult<engeom::geom3::mesh::FaceSide> {
+    use engeom::geom3::mesh::FaceSide;
+    match s {
+        "front" => Ok(FaceSide::Front),
+        "back" => Ok(FaceSide::Back),
+        "either" => Ok(FaceSide::Either),
+        _ => Err(PyValueError::new_err(format!(
+            "Invalid face side '{s}', expected 'front', 'back', or 'either'"
+        ))),
+    }
+}
+
 /// Render a core `AngleDir` enum as its string token (`"cw"` or `"ccw"`).
 pub fn angle_dir_to_str(val: engeom::common::AngleDir) -> &'static str {
     match val {

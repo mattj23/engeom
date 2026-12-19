@@ -161,6 +161,7 @@ class LaserProfile:
             volume_z_max: float,
             resolution: int,
             angle_limit: float | None = None,
+            face_side: str = "front",
     ):
         """
         Create the base geometry of a laser profile line sensor, which emits a laser line into a
@@ -202,6 +203,14 @@ class LaserProfile:
         :param angle_limit: An optional angle limit in radians. If specified, the sensor will only
           return a point if the angle between the surface normal at the point and the detector is
           less than this limit.
+        :param face_side: which side of a target's faces the emitted laser may strike, one of
+          "front", "back", or "either". The default "front" is what an opaque part wants: where
+          the laser would reach the inside of a wall it carries on to the surface behind, rather
+          than reporting the wall as though it had been measured from the outside. Use "either"
+          for a target which is a single open sheet, visible from both sides and often wound
+          arbitrarily, and "back" for one known to be wound inside out. An obstruction, and the
+          target's own occlusion of the path back to the detector, are read from either side
+          whatever this is set to.
         """
         ...
 
@@ -705,6 +714,7 @@ class ViewBuffer:
             iso: Iso3,
             target: Mesh3,
             obstruction: Mesh3 | None = None,
+            face_side: str = "front",
     ):
         """
         Render a view of a scene.
@@ -713,6 +723,14 @@ class ViewBuffer:
         :param target: the mesh whose surface is recorded.
         :param obstruction: an optional mesh which can block the view of the target without being
             recorded itself. A pixel whose view passes through it is left empty.
+        :param face_side: which side of the target's faces a pixel may record, one of "front",
+            "back", or "either". The default "front" renders what a camera looking at an opaque
+            part sees: where a ray would reach the inside of a wall it carries on to the surface
+            behind, so no pixel records a back face and ``PixelHit.is_backface`` is False
+            throughout. Use "either" to record whichever face is nearest, back faces included,
+            which is what a target that is a single open sheet wants, and which leaves the
+            backface filtering on ``face_mask_usable`` to do its work. An obstruction is read
+            from either side whatever this is set to.
         """
         ...
 
