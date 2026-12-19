@@ -392,6 +392,7 @@ impl Mesh3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::random_geometry::RandomGeometry3;
     use crate::geom3::Mesh3;
     use crate::tests::stanford_bun_4;
     use approx::assert_relative_eq;
@@ -483,66 +484,19 @@ mod tests {
     }
 
     #[test]
-    fn cast_rays_agree_with_parry_on_bunny() {
-        use crate::common::random_geometry::RandomGeometry3;
-
-        let mesh = stanford_bun_4();
-        let aabb = mesh.aabb();
-        let center = aabb.center();
-        let radius = aabb.half_extents().norm() * 2.0;
-        let mut rg = RandomGeometry3::from_seed(21);
-
-        // Rays from a sphere around the bunny, aimed at jittered points inside its bounds.
-        let rays: Vec<(Point3, UnitVec3)> = (0..2000)
-            .map(|_| {
-                let origin = center + rg.unit_vec().into_inner() * radius;
-                let aim = center + rg.vector::<3>(aabb.half_extents().max());
-                (origin, UnitVec3::new_normalize(aim - origin))
-            })
-            .collect();
-
-        let results = mesh.cast_rays(&rays, f64::MAX);
-        let mut hits = 0;
-        for ((o, d), r) in rays.iter().zip(results.iter()) {
-            let direct =
-                mesh.tri_mesh()
-                    .cast_local_ray(&Ray::new(*o, d.into_inner()), f64::MAX, false);
-            match (r, direct) {
-                (Some((t, face)), Some(expected)) => {
-                    hits += 1;
-                    assert_eq!(*t, expected);
-                    assert!((*face as usize) < mesh.faces().len());
-
-                    // The face index identifies the triangle that contains the hit point.
-                    let p = o + d.into_inner() * *t;
-                    let tri = mesh.tri_mesh().triangle(*face);
-                    assert!(
-                        parry3d_f64::query::PointQuery::distance_to_local_point(&tri, &p, true)
-                            < 1e-9
-                    );
-                }
-                (None, None) => {}
-                _ => panic!("cast_ray disagrees with parry"),
-            }
-        }
-        assert!(hits > 100 && hits < rays.len());
-
-        // A ray pointing away from the bunny misses, as does one cut short.
-        let (o, d) = rays[0];
-        assert!(mesh.cast_ray(&o, &-d, f64::MAX).is_none());
-        assert!(mesh.cast_ray(&o, &d, 1e-6).is_none());
-    }
-
-    #[test]
     fn cast_ray_from_inside_reports_the_back_face() {
+        // Along the axis, so the hit lands on the edge the box's two +x triangles share. Which of
+        // the pair is reported is not a promise, but it has to be one of them.
         let mesh = Mesh3::create_box(2.0, 2.0, 2.0, true);
         let (t, face) = mesh
             .cast_ray(&Point3::origin(), &Vector3::x_axis(), f64::MAX)
             .unwrap();
         assert_relative_eq!(t, 1.0, epsilon = 1e-12);
         assert!((face as usize) < mesh.faces().len());
-        let tri = mesh.tri_mesh().triangle(face);
-        assert_relative_eq!(tri.center().x, 1.0, epsilon = 1e-12);
+
+        for v in mesh.faces()[face as usize] {
+            assert_relative_eq!(mesh.points()[v as usize].x, 1.0, epsilon = 1e-12);
+        }
     }
 
     fn box2() -> Mesh3 {
@@ -644,8 +598,6 @@ mod tests {
 
     #[test]
     fn find_points_in_tol_matches_serial_on_bunny() {
-        use crate::common::random_geometry::RandomGeometry3;
-
         let mesh = stanford_bun_4();
         let aabb = mesh.aabb();
         let center = aabb.center();
@@ -830,7 +782,9 @@ mod tests {
             let b = mesh.points()[face[1] as usize];
             let c = mesh.points()[face[2] as usize];
 
-            let expected_normal = mesh.tri_mesh().triangle(face_id).normal().unwrap();
+            // A face's normal follows from its winding, which is engeom's own convention, so
+            // compute it here rather than asking the shape for it
+            let expected_normal = UnitVec3::new_normalize((b - a).cross(&(c - a)));
 
             let vertex_cases = [
                 ([1.0, 0.0, 0.0], a),
@@ -955,6 +909,80 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn split_keeps_every_original_vertex_and_adds_only_points_on_the_plane() -> Result<()> {
+        // What the two pieces are made of is the part of a split that a quiet change in the
+        // underlying implementation would disturb without changing the variant it reports
+        let mesh = Mesh3::create_box(1.0, 1.0, 1.0, false);
+        let plane = Plane3::new(Vector3::x_axis(), 0.1);
+
+        let SplitResult::Pair(negative, positive) = mesh.split(&plane, false)? else {
+            panic!("expected the mesh to split into two parts");
+        };
+
+        // Every point of either piece is either one of the original points or a new one on the
+        // cutting plane
+        for piece in [&negative, &positive] {
+            for p in piece.points() {
+                let on_plane = plane.distance_to_point(p) <= 1.0e-6;
+                let original = mesh.points().iter().any(|q| dist(p, q) <= 1.0e-12);
+                assert!(
+                    on_plane || original,
+                    "{p:?} is neither original nor on the cut"
+                );
+            }
+        }
+
+        // And every original point survives, in the piece its own side names
+        for p in mesh.points() {
+            let piece = if plane.point_is_positive(p) {
+                &positive
+            } else {
+                &negative
+            };
+            assert!(
+                piece.points().iter().any(|q| dist(p, q) <= 1.0e-12),
+                "{p:?} is in neither piece"
+            );
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn split_on_a_face_of_the_mesh_does_not_cut_it() -> Result<()> {
+        // A plane lying on a face touches the mesh without crossing it. The side it reports is a
+        // convention of the underlying implementation rather than a choice engeom makes, so this
+        // records it: both faces of a box come back whole, on the side the rest of the box is on.
+        let mesh = Mesh3::create_box(1.0, 1.0, 1.0, false);
+
+        match mesh.split(&Plane3::new(Vector3::x_axis(), 0.5), false)? {
+            SplitResult::Negative => {}
+            other => panic!(
+                "expected the whole mesh on the negative side, got {}",
+                split_name(&other)
+            ),
+        }
+
+        match mesh.split(&Plane3::new(Vector3::x_axis(), -0.5), false)? {
+            SplitResult::Positive => {}
+            other => panic!(
+                "expected the whole mesh on the positive side, got {}",
+                split_name(&other)
+            ),
+        }
+
+        Ok(())
+    }
+
+    fn split_name(result: &SplitResult<Mesh3>) -> &'static str {
+        match result {
+            SplitResult::Negative => "negative",
+            SplitResult::Positive => "positive",
+            SplitResult::Pair(..) => "a pair",
+        }
+    }
+
     fn manual_closest_point_on_triangle(a: Point3, b: Point3, c: Point3, p: Point3) -> Point3 {
         let ab = b - a;
         let ac = c - a;
@@ -1003,5 +1031,310 @@ mod tests {
         let v = vb * denom;
         let w = vc * denom;
         a + ab * v + ac * w
+    }
+
+    // --- Ray casting: the face index a hit reports ------------------------------------------
+    //
+    // `cast_ray` undoes the underlying library's back-face index offset by hand, and nothing
+    // asserted that it came out right. These tests pin the behavior in engeom's own terms, a
+    // face index into `faces()` and a distance along the ray, so a change in how a hit face is
+    // encoded shows up here rather than as quietly wrong geometry.
+
+    /// Check a hit against the mesh's own point and face lists: the index names a real face, and
+    /// the point the ray reaches at the reported distance lies on that face.
+    fn assert_hit_is_on_its_face(mesh: &Mesh3, origin: &Point3, dir: &UnitVec3, hit: (f64, u32)) {
+        let (t, face) = hit;
+        assert!(
+            (face as usize) < mesh.faces().len(),
+            "face {face} is outside the mesh's {} faces",
+            mesh.faces().len()
+        );
+
+        let point = origin + dir.into_inner() * t;
+        let [a, b, c] = mesh.faces()[face as usize];
+        let closest = manual_closest_point_on_triangle(
+            mesh.points()[a as usize],
+            mesh.points()[b as usize],
+            mesh.points()[c as usize],
+            point,
+        );
+        assert_relative_eq!(closest, point, epsilon = 1.0e-9);
+    }
+
+    /// Rays fired at a mesh from a sphere around it, aimed at jittered points inside its bounds,
+    /// from a fixed seed so the set is the same on every run. Some miss.
+    fn inward_rays(mesh: &Mesh3) -> Vec<(Point3, UnitVec3)> {
+        let aabb = mesh.aabb();
+        let center = aabb.center();
+        let radius = aabb.half_extents().norm() * 2.0;
+        let mut rg = RandomGeometry3::from_seed(21);
+
+        (0..2000)
+            .map(|_| {
+                let origin = center + rg.unit_vec().into_inner() * radius;
+                let aim = center + rg.vector::<3>(aabb.half_extents().max());
+                (origin, UnitVec3::new_normalize(aim - origin))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn cast_ray_reports_the_same_face_from_either_side() {
+        let mesh = square_with(&[], &[]);
+
+        // Face 0 covers the half of the square below the diagonal, face 1 the half above it
+        for ((x, y), expected) in [((0.6, 0.3), 0u32), ((0.3, 0.6), 1)] {
+            let above = Point3::new(x, y, 1.0);
+            let below = Point3::new(x, y, -1.0);
+
+            let front = mesh
+                .cast_ray(&above, &-Vector3::z_axis(), 10.0)
+                .expect("the ray from above must hit the square");
+            let back = mesh
+                .cast_ray(&below, &Vector3::z_axis(), 10.0)
+                .expect("the ray from below must hit the square");
+
+            assert_eq!(front.1, expected);
+            assert_eq!(back.1, expected, "the back face reports a different index");
+            assert_relative_eq!(front.0, 1.0, epsilon = 1.0e-12);
+            assert_relative_eq!(back.0, 1.0, epsilon = 1.0e-12);
+        }
+    }
+
+    #[test]
+    fn cast_ray_from_inside_a_solid_mesh_reports_the_wall_it_reaches() {
+        // Every wall of the box is hit from the back, which is the case the index offset exists
+        // for, and `is_solid` must not shorten the ray to zero
+        let mesh = Mesh3::create_box(2.0, 2.0, 2.0, true);
+        let origin = Point3::new(0.0, 0.0, 0.0);
+
+        // Aimed off the diagonals so each hit is inside one triangle rather than on its edge
+        for out in [
+            Vector3::new(1.0, 0.3, -0.1),
+            Vector3::new(-1.0, 0.2, 0.4),
+            Vector3::new(0.25, 1.0, -0.3),
+            Vector3::new(-0.3, -1.0, 0.2),
+            Vector3::new(0.2, -0.35, 1.0),
+            Vector3::new(-0.4, 0.15, -1.0),
+        ] {
+            let dir = UnitVec3::new_normalize(out);
+            let hit = mesh
+                .cast_ray(&origin, &dir, 10.0)
+                .expect("a ray from the center must reach a wall");
+            assert_hit_is_on_its_face(&mesh, &origin, &dir, hit);
+
+            // The wall is one unit away along the dominant axis, so the distance is set by how
+            // much of the direction lies along it
+            let along = out.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+            assert_relative_eq!(hit.0, out.norm() / along, epsilon = 1.0e-12);
+        }
+    }
+
+    #[test]
+    fn cast_ray_hits_report_a_face_the_ray_reaches() {
+        let mesh = stanford_bun_4();
+        let rays = inward_rays(&mesh);
+
+        let mut hits = 0;
+        for (origin, dir) in &rays {
+            if let Some(hit) = mesh.cast_ray(origin, dir, f64::MAX) {
+                assert_hit_is_on_its_face(&mesh, origin, dir, hit);
+                hits += 1;
+            }
+        }
+
+        // The aim is jittered across the whole bounding box, so some rays hit and some miss
+        assert!(
+            hits > 100 && hits < rays.len(),
+            "{hits} of {} rays hit",
+            rays.len()
+        );
+
+        // A ray turned around misses, and so does one cut short of the surface
+        let (origin, dir) = rays[0];
+        assert!(mesh.cast_ray(&origin, &-dir, f64::MAX).is_none());
+        assert!(mesh.cast_ray(&origin, &dir, 1.0e-6).is_none());
+    }
+
+    #[test]
+    fn cast_rays_matches_cast_ray_one_at_a_time() {
+        let mesh = stanford_bun_4();
+        let rays = inward_rays(&mesh);
+
+        let batch = mesh.cast_rays(&rays, f64::MAX);
+        assert_eq!(batch.len(), rays.len());
+
+        for (i, (origin, dir)) in rays.iter().enumerate() {
+            let single = mesh.cast_ray(origin, dir, f64::MAX);
+            match (single, batch[i]) {
+                (None, None) => {}
+                (Some(a), Some(b)) => {
+                    assert_relative_eq!(a.0, b.0, epsilon = 0.0);
+                    assert_eq!(a.1, b.1);
+                }
+                (a, b) => panic!("ray {i} disagrees: {a:?} one at a time, {b:?} in the batch"),
+            }
+        }
+    }
+
+    // --- `is_solid` ---------------------------------------------------------------------------
+    //
+    // Every projection query passes `is_solid` down as parry's `solid` argument, and five public
+    // constructors document it as deciding whether a point inside the mesh is treated as being at
+    // zero distance. It does nothing. These tests pin that, deliberately: the flag is a known
+    // defect, recorded in PARRY_MIGRATION.md, to be fixed after the migration rather than during
+    // the preparation for it. Until then the suite states what the library really does, so the
+    // migration is measured against the truth rather than against the documentation.
+    //
+    // The cause is not in engeom's own code. A `TriMesh` reports `is_inside` only when it carries
+    // parry's `ORIENTED` flag, which engeom never sets on any of its four construction paths, and
+    // even with the flag set the projection stays on the surface, so the query layer here would
+    // also have to read `is_inside` and return a zero distance itself. Both halves are missing.
+    // Setting the flag would also change what the queries mean on an open mesh, where the test is
+    // a local "behind the surface here" rather than containment, which is most of what engeom is
+    // given. That is the decision the fix has to make.
+
+    /// Every query in this module, run against the same mesh and point, as plain numbers.
+    fn query_results(mesh: &Mesh3, p: Point3) -> Vec<String> {
+        let surf = mesh.surface_closest_to(&p);
+        vec![
+            format!("{:?}", mesh.distance_closest_to(&p)),
+            format!("{:?}", mesh.point_closest_to(&p)),
+            format!("{:?}", mesh.face_closest_to(&p)),
+            format!("{} {:?} {:?}", surf.face_index, surf.sp.point, surf.bc),
+            format!(
+                "{:?}",
+                mesh.project_with_max_dist(&p, 0.1).map(|(prj, i, _)| (
+                    prj.point,
+                    prj.is_inside,
+                    i
+                ))
+            ),
+            format!(
+                "{:?}",
+                mesh.project_with_max_dist(&p, f64::MAX).map(|(prj, i, _)| (
+                    prj.point,
+                    prj.is_inside,
+                    i
+                ))
+            ),
+            format!(
+                "{:?}",
+                mesh.project_with_tol(&p, f64::MAX, 0.8, None)
+                    .map(|(prj, i, _)| (prj.point, prj.is_inside, i))
+            ),
+        ]
+    }
+
+    #[test]
+    fn is_solid_makes_no_difference_to_any_query() {
+        // A point well inside a closed mesh is the case the flag is documented to change
+        let inside = Point3::new(0.1, -0.2, 0.3);
+        let outside = Point3::new(3.0, 0.0, 0.0);
+
+        for point in [inside, outside] {
+            let hollow = query_results(&Mesh3::create_box(2.0, 2.0, 2.0, false), point);
+            let solid = query_results(&Mesh3::create_box(2.0, 2.0, 2.0, true), point);
+            assert_eq!(hollow, solid, "is_solid changed a query at {point:?}");
+        }
+    }
+
+    #[test]
+    fn a_point_inside_a_solid_mesh_is_reported_at_its_distance_to_the_wall() {
+        // What a solid mesh does instead of the documented behavior. The box is 2 units across,
+        // so the point is 0.7 from the +z wall, and that is what comes back rather than zero.
+        let mesh = Mesh3::create_box(2.0, 2.0, 2.0, true);
+        assert!(mesh.is_solid());
+
+        let inside = Point3::new(0.1, -0.2, 0.3);
+        assert_relative_eq!(mesh.distance_closest_to(&inside), 0.7, epsilon = 1.0e-12);
+        assert_relative_eq!(
+            mesh.point_closest_to(&inside),
+            Point3::new(0.1, -0.2, 1.0),
+            epsilon = 1.0e-12
+        );
+
+        // And the projection does not claim the point is inside, on a mesh that encloses it
+        let (prj, _, _) = mesh.project_with_max_dist(&inside, f64::MAX).unwrap();
+        assert!(!prj.is_inside);
+
+        // A search shorter than the wall distance finds nothing, where a solid mesh that honored
+        // the flag would report the point itself at zero distance
+        assert!(mesh.project_with_max_dist(&inside, 0.1).is_none());
+    }
+
+    // --- A non-finite query point ------------------------------------------------------------
+    //
+    // The unbounded projections end in an `unwrap` on the search result, so a `NaN` or infinite
+    // coordinate panics rather than returning anything. That is arguably the right behavior for a
+    // caller's bad data, and it is certainly the loud one, but it is behavior nobody chose: it
+    // falls out of the geometry library's implementation. Parry 0.31.1 replaces that `unwrap`
+    // with a fallback that returns a projection onto face 0, so after the migration these would
+    // silently return an answer for a point that has no answer. See contract 6 in
+    // PARRY_MIGRATION.md; which behavior engeom wants is a decision for then, and these tests
+    // exist so the change cannot pass unnoticed.
+
+    /// Infinite rather than `NaN`, so that the tests cover both ways a coordinate can be
+    /// non-finite without doubling the test count.
+    fn non_finite_points() -> [Point3; 2] {
+        [
+            Point3::new(f64::NAN, 0.0, 0.0),
+            Point3::new(f64::INFINITY, 0.0, 0.0),
+        ]
+    }
+
+    #[test]
+    #[should_panic]
+    fn distance_closest_to_panics_on_a_nan_point() {
+        let mesh = Mesh3::create_box(2.0, 2.0, 2.0, false);
+        mesh.distance_closest_to(&non_finite_points()[0]);
+    }
+
+    #[test]
+    #[should_panic]
+    fn distance_closest_to_panics_on_an_infinite_point() {
+        let mesh = Mesh3::create_box(2.0, 2.0, 2.0, false);
+        mesh.distance_closest_to(&non_finite_points()[1]);
+    }
+
+    #[test]
+    #[should_panic]
+    fn point_closest_to_panics_on_a_nan_point() {
+        let mesh = Mesh3::create_box(2.0, 2.0, 2.0, false);
+        mesh.point_closest_to(&non_finite_points()[0]);
+    }
+
+    #[test]
+    #[should_panic]
+    fn face_closest_to_panics_on_a_nan_point() {
+        let mesh = Mesh3::create_box(2.0, 2.0, 2.0, false);
+        mesh.face_closest_to(&non_finite_points()[0]);
+    }
+
+    #[test]
+    #[should_panic]
+    fn surface_closest_to_panics_on_a_nan_point() {
+        let mesh = Mesh3::create_box(2.0, 2.0, 2.0, false);
+        mesh.surface_closest_to(&non_finite_points()[0]);
+    }
+
+    #[test]
+    fn the_bounded_projections_return_nothing_for_a_non_finite_point() {
+        // These go through the distance-limited search, which already returns an `Option`, so
+        // they have somewhere to put the failure and do not panic. The split between the two
+        // groups is the thing to preserve: whatever is decided for the four above, these two
+        // already behave.
+        let mesh = Mesh3::create_box(2.0, 2.0, 2.0, false);
+
+        for point in non_finite_points() {
+            assert!(
+                mesh.project_with_max_dist(&point, 1.0).is_none(),
+                "project_with_max_dist answered for {point:?}"
+            );
+            assert!(
+                mesh.project_with_tol(&point, 1.0, 1.0, None).is_none(),
+                "project_with_tol answered for {point:?}"
+            );
+        }
     }
 }

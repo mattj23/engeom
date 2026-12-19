@@ -1,4 +1,3 @@
-use super::polyline2::{SpanningRay, spanning_ray};
 use crate::common::{Intersection, PCoords, dist, ramer_douglas_peucker, transform_points};
 use crate::errors::InvalidGeometry;
 use crate::geom2::hull::convex_hull_2d;
@@ -10,7 +9,6 @@ use crate::na::SVector;
 use crate::{Arc2, Circle2, Line2, Resample, Result, Series1};
 use parry2d_f64::bounding_volume::Aabb;
 use parry2d_f64::na::Unit;
-use parry2d_f64::query::Ray;
 use parry2d_f64::shape::{ConvexPolygon, Polyline};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -816,27 +814,6 @@ impl Curve2 {
         Curve2::from_points(&new_points, self.tol, self.is_closed)
     }
 
-    /// Given a full ray, this method will attempt to create a `SpanningRay` which crosses the
-    /// curve.  This will require that the ray intersects the curve at exactly two points,
-    /// otherwise `None` will be returned.  The resulting ray, if successful, will have the same
-    /// direction as the full ray, but the origin will be the earliest point of intersection with
-    /// the curve.
-    ///
-    /// # Arguments
-    ///
-    /// * `full_ray`: the full test ray to attempt to span the curve
-    ///
-    /// returns: Option<SpanningRay>
-    ///
-    /// # Examples
-    ///
-    /// ```
-    ///
-    /// ```
-    pub fn try_create_spanning_ray(&self, full_ray: &Ray) -> Option<SpanningRay> {
-        spanning_ray(&self.shape, full_ray)
-    }
-
     /// Get the total turning angle of the curve. A closed curve will return a value of either +2π
     /// or -2π, depending on the winding direction.
     pub fn get_turning_angle(&self) -> f64 {
@@ -1147,6 +1124,90 @@ pub mod tests {
     use std::f64::consts::PI;
     use test_case::test_case;
 
+    // --- The convex hull of a curve ----------------------------------------------------------
+    //
+    // `make_hull` is the only place a parry type is returned from engeom's public API and read by
+    // a live consumer: `py-engeom` unwraps it into a numpy array for `Curve2.make_hull()`. The
+    // winding it comes back in is parry's, documented as counter-clockwise since 0.8.0, and the
+    // same contract as `convex_hull_2d`; see contract 4 in PARRY_MIGRATION.md.
+
+    /// Twice the signed area of a closed point ring, positive when wound counter-clockwise.
+    fn shoelace(points: &[Point2]) -> f64 {
+        let mut total = 0.0;
+        for i in 0..points.len() {
+            let a = points[i];
+            let b = points[(i + 1) % points.len()];
+            total += a.x * b.y - b.x * a.y;
+        }
+        total
+    }
+
+    /// A curve that dents inward, so that some of its vertices are strictly inside the hull and
+    /// the hull is not just the vertex list back again.
+    fn dented_ring() -> Curve2 {
+        curve2!(tol: 1e-9, closed: true;
+            (0, 0), (4, 0), (4, 2), (2, 1), (0, 2)
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn make_hull_returns_the_hull_wound_counter_clockwise() {
+        let curve = dented_ring();
+        let hull = curve.make_hull().unwrap();
+        let hull_points = hull.points().to_vec();
+
+        // The dent is excluded, so the hull is smaller than the curve
+        assert!(
+            hull_points.len() < curve.points().len(),
+            "the hull kept every vertex, so the fixture has no interior point"
+        );
+        assert!(
+            shoelace(&hull_points) > 0.0,
+            "the hull came back wound clockwise"
+        );
+
+        // Every point of the hull is a vertex of the curve, not an invented one
+        for h in &hull_points {
+            assert!(
+                curve.points().iter().any(|p| dist(p, h) < 1.0e-12),
+                "{h:?} is not a vertex of the curve"
+            );
+        }
+
+        // And every vertex of the curve is inside or on the hull. Walking the hull
+        // counter-clockwise, an enclosed point is to the left of every edge.
+        for p in curve.points() {
+            for i in 0..hull_points.len() {
+                let a = hull_points[i];
+                let b = hull_points[(i + 1) % hull_points.len()];
+                let cross = (b - a).x * (p - a).y - (b - a).y * (p - a).x;
+                assert!(cross > -1.0e-9, "{p:?} is outside hull edge {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn make_hull_agrees_with_convex_hull_2d_on_the_same_points() {
+        // Two routes to the same answer, one returning indices and one returning a polygon. They
+        // are separate parry entry points, so they can drift apart.
+        let curve = dented_ring();
+
+        let by_index = convex_hull_2d(curve.points());
+        let hull_points = curve.make_hull().unwrap().points().to_vec();
+        assert_eq!(by_index.len(), hull_points.len());
+
+        // The same ring, but either may start at a different vertex of it
+        let start = hull_points
+            .iter()
+            .position(|h| dist(&curve.points()[by_index[0]], h) < 1.0e-12)
+            .expect("the index hull's first point is not on the polygon hull");
+        for (k, i) in by_index.iter().enumerate() {
+            let h = hull_points[(start + k) % hull_points.len()];
+            assert_relative_eq!(curve.points()[*i], h, epsilon = 1.0e-12);
+        }
+    }
+
     pub fn sample1() -> Vec<(f64, f64)> {
         vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
     }
@@ -1201,6 +1262,31 @@ pub mod tests {
         assert!(again.is_closed());
         assert_eq!(again.count(), c.count());
         assert_eq!(again.points(), c.points());
+    }
+
+    /// `from_points_ccw` decides which way a sequence runs from the winding of its convex hull,
+    /// so a hull returned the other way round reverses every curve built through it. The signed
+    /// area is what that would show up in.
+    #[test]
+    fn from_points_ccw_orients_either_input_order_counter_clockwise() {
+        // Not convex, so the hull leaves a vertex out and the direction has to be recovered from
+        // the indices of the ones it keeps
+        let ccw = sample_points(&[(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (1.0, 0.75), (0.0, 2.0)]);
+        let cw: Vec<Point2> = ccw.iter().rev().copied().collect();
+
+        let from_ccw = Curve2::from_points_ccw(&ccw, 1e-8, true).unwrap();
+        let from_cw = Curve2::from_points_ccw(&cw, 1e-8, true).unwrap();
+
+        assert!(from_ccw.signed_area().unwrap() > 0.0);
+        assert!(from_cw.signed_area().unwrap() > 0.0);
+        assert_relative_eq!(
+            from_ccw.signed_area().unwrap(),
+            from_cw.signed_area().unwrap(),
+            epsilon = 1e-12
+        );
+
+        // The one already counter-clockwise is left in the order it came in
+        assert_relative_eq!(from_ccw.vtx(1), ccw[1], epsilon = 1e-12);
     }
 
     #[test]

@@ -1095,10 +1095,11 @@ class Curve2:
         """
         ...
 
-    def make_hull(self) -> NDArray[int]:
+    def make_hull(self) -> NDArray[float]:
         """
         Get the vertices of a convex hull of the curve, in counter-clockwise order.
         :return: a numpy array of shape (N, 2) representing the convex hull of the curve.
+        :raises ValueError: if the convex hull could not be computed.
         """
         ...
 

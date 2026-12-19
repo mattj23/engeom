@@ -10,7 +10,6 @@ mod curve_group2;
 pub mod hull;
 mod iso2;
 mod line2;
-pub mod polyline2;
 mod segment2;
 
 use crate::AngleDir;
@@ -51,7 +50,7 @@ pub use self::cubic_spline2::CubicSpline2;
 pub use self::curve_group2::CurveGroup2;
 pub use self::curve2::{Curve2, CurvePartitioner2, CurveStation2};
 pub use self::iso2::IsoExtensions2;
-pub use self::line2::{Line2, LineOps2, intersect_lines, intersect_rays, intersection_param};
+pub use self::line2::{Line2, LineOps2, intersect_lines, intersection_param};
 pub use self::segment2::Segment2;
 
 /// This struct represents a position along a 1-manifold embedded in 2D space. Examples of such

@@ -6,7 +6,6 @@ use crate::common::{Line, PCoords};
 use crate::geom2::{Aabb2, SurfacePoint2, UnitVec2, rot90};
 use crate::{Iso2, Point2, Vector2};
 pub use line_ops2::*;
-use parry2d_f64::query::Ray;
 use std::ops;
 
 /// A parameterized line in 2D space: `P(t) = origin + t * direction`.
@@ -186,10 +185,6 @@ pub fn intersection_param(
 
 pub fn intersect_lines(a: &impl LineOps2, b: &impl LineOps2) -> Option<(f64, f64)> {
     intersection_param(&a.origin(), &a.dir(), &b.origin(), &b.dir())
-}
-
-pub fn intersect_rays(r0: &Ray, r1: &Ray) -> Option<(f64, f64)> {
-    intersection_param(&r0.origin, &r0.dir, &r1.origin, &r1.dir)
 }
 
 pub fn slab_method2(bv: &Aabb2, origin: &Point2, n_inv: &Vector2) -> bool {
