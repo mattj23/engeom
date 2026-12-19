@@ -1,11 +1,10 @@
 use crate::common::points::{dist, max_point_in_direction};
 use crate::common::{Intersection, PCoords};
 use crate::geom2::line2::slab_method2;
-use crate::geom2::polyline2::polyline_intersections;
 use crate::geom2::{LineOps2, intersection_param};
 use crate::{Curve2, CurveStation2, Iso2, Point2, Result, SurfacePoint2, Vector2};
 use parry2d_f64::partitioning::TraversalAction;
-use parry2d_f64::query::{ClosestPoints, PointQueryWithLocation, Ray, closest_points};
+use parry2d_f64::query::{ClosestPoints, PointQueryWithLocation, closest_points};
 
 impl Curve2 {
     /// Returns the `CurveStation2` whose point is closest to `test_point`.
@@ -95,26 +94,6 @@ impl Curve2 {
         }
     }
 
-    /// Perform a ray cast against the curve, returning a list of intersections, each as a pair of
-    /// values representing the distance along the ray and the index of the edge where the
-    /// intersection occurs.
-    ///
-    /// # Arguments
-    ///
-    /// * `ray`: The 2D ray to cast against the curve.
-    ///
-    /// returns: Vec<(f64, usize), Global>
-    ///
-    /// # Examples
-    ///
-    /// ```
-    ///
-    /// ```
-    #[deprecated]
-    pub fn ray_intersections(&self, ray: &Ray) -> Vec<(f64, usize)> {
-        polyline_intersections(&self.shape, ray)
-    }
-
     /// Performs an intersection between the curve and any entity implementing `LineOps2`. Returns
     /// a sorted, deduplicated list of intersections, each as a pair of values representing the
     /// distance along the line and the index of the edge where the intersection occurs.
@@ -190,6 +169,7 @@ mod tests {
     use super::super::tests::*;
     use super::*;
     use crate::Line2;
+    use crate::geom2::Ray2;
     use approx::assert_relative_eq;
 
     #[test]
@@ -225,6 +205,131 @@ mod tests {
 
         assert_relative_eq!(intersections[0], 0.0, epsilon = 1e-6);
         assert_relative_eq!(intersections[1], 1.0, epsilon = 1e-6);
+    }
+
+    // --- The bounding volume traversal behind the intersection ------------------------------
+    //
+    // `intersections_with_line` walks the underlying library's bounding volume hierarchy and
+    // prunes whole subtrees whose box the line misses. A pruning mistake does not fail loudly,
+    // it just drops an intersection, so the traversal is checked against testing every edge.
+
+    /// A closed, non-convex ring of 24 edges, with enough of them, pointing in enough
+    /// directions, that the traversal has subtrees to prune rather than descending into all of
+    /// them. Carried over from the `polyline2` module whose intersection routine this one
+    /// replaced.
+    fn wavy_ring() -> Curve2 {
+        let points = [
+            Point2::new(5.0, 0.0),
+            Point2::new(3.5, 0.9),
+            Point2::new(4.0, 2.3),
+            Point2::new(3.3, 3.3),
+            Point2::new(2.7, 4.7),
+            Point2::new(1.7, 6.4),
+            Point2::new(0.0, 5.9),
+            Point2::new(-1.5, 5.7),
+            Point2::new(-3.7, 6.4),
+            Point2::new(-5.3, 5.3),
+            Point2::new(-6.4, 3.7),
+            Point2::new(-7.1, 1.9),
+            Point2::new(-7.3, 0.0),
+            Point2::new(-7.8, -2.1),
+            Point2::new(-6.3, -3.7),
+            Point2::new(-5.7, -5.7),
+            Point2::new(-3.7, -6.3),
+            Point2::new(-1.7, -6.2),
+            Point2::new(-0.0, -7.2),
+            Point2::new(1.5, -5.6),
+            Point2::new(2.4, -4.2),
+            Point2::new(3.9, -3.9),
+            Point2::new(4.9, -2.9),
+            Point2::new(4.9, -1.3),
+        ];
+        Curve2::from_points(&points, 1e-6, true).unwrap()
+    }
+
+    /// Intersects every edge of the curve in turn, with no bounding volume hierarchy involved,
+    /// using the same engeom primitive that `intersections_with_line` uses on the candidates
+    /// the traversal hands it. The results are sorted and deduplicated the same way, so the
+    /// only difference between this and the real implementation is the pruning.
+    fn every_edge_intersection(curve: &Curve2, line: &impl LineOps2) -> Vec<(f64, usize)> {
+        let mut results = Vec::new();
+        for i in 0..curve.points().len() - 1 {
+            if let Some(t) = intersect_with_edge(curve, line, i) {
+                results.push((t, i));
+            }
+        }
+        results.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+        results.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-8 && a.1 == b.1);
+        results
+    }
+
+    #[test]
+    fn intersections_with_line_finds_everything_testing_every_edge_finds() {
+        use std::f64::consts::PI;
+
+        let curve = wavy_ring();
+
+        let mut total_hits = 0;
+        for i in 1..360 {
+            let origin = Iso2::rotation(i as f64 / 180.0 * PI) * Point2::new(10.0, 0.0);
+            for j in 1..360 {
+                let dir = Iso2::rotation(j as f64 / 180.0 * PI) * Vector2::new(1.0, 0.0);
+                let line = Ray2::new(origin, dir);
+
+                let mut expected = every_edge_intersection(&curve, &line);
+                let mut actual = curve.intersections_with_line(&line);
+
+                // A ray that lands on a vertex hits the two edges that meet there at the same
+                // distance, and which of the pair comes first is whatever order the traversal
+                // handed them over in. Both entries are correct, so the tie is broken here
+                // rather than asserted on.
+                let by_t_then_edge = |a: &(f64, usize), b: &(f64, usize)| a.partial_cmp(b).unwrap();
+                expected.sort_by(by_t_then_edge);
+                actual.sort_by(by_t_then_edge);
+
+                assert_eq!(
+                    actual.len(),
+                    expected.len(),
+                    "ray {i}, {j} found {} intersections instead of {}",
+                    actual.len(),
+                    expected.len()
+                );
+                for (a, e) in actual.iter().zip(expected.iter()) {
+                    assert_relative_eq!(a.0, e.0, epsilon = 1e-9);
+                    assert_eq!(a.1, e.1, "ray {i}, {j} named the wrong edge");
+                }
+                total_hits += actual.len();
+            }
+        }
+
+        // A guard on the fixture rather than on the code: if the rays stopped reaching the
+        // curve, every comparison above would hold trivially.
+        assert!(total_hits > 100_000, "only {total_hits} intersections");
+    }
+
+    #[test]
+    fn intersections_with_line_reports_the_edge_the_crossing_is_on() {
+        let curve = wavy_ring();
+        let line = Ray2::new(Point2::new(-20.0, 0.35), Vector2::new(1.0, 0.0));
+
+        let results = curve.intersections_with_line(&line);
+        assert!(results.len() >= 2, "expected the ray to cross the ring");
+
+        for (t, index) in results {
+            let point = line.at(t);
+            let a = curve.points()[index];
+            let b = curve.points()[index + 1];
+
+            // The crossing has to lie on the segment the index names, which both bounds the
+            // index to the curve's own edge list and pins which vertex an edge starts at
+            let v = b - a;
+            let f = (point - a).dot(&v) / v.norm_squared();
+            assert!(
+                (-1e-9..=1.0 + 1e-9).contains(&f),
+                "fraction {f} off edge {index}"
+            );
+            assert_relative_eq!(point, a + v * f, epsilon = 1e-9);
+        }
     }
 
     // --- Where a projection lands on the curve ---------------------------------------------

@@ -1,4 +1,3 @@
-use super::polyline2::{SpanningRay, spanning_ray};
 use crate::common::{Intersection, PCoords, dist, ramer_douglas_peucker, transform_points};
 use crate::errors::InvalidGeometry;
 use crate::geom2::hull::convex_hull_2d;
@@ -10,7 +9,6 @@ use crate::na::SVector;
 use crate::{Arc2, Circle2, Line2, Resample, Result, Series1};
 use parry2d_f64::bounding_volume::Aabb;
 use parry2d_f64::na::Unit;
-use parry2d_f64::query::Ray;
 use parry2d_f64::shape::{ConvexPolygon, Polyline};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -814,27 +812,6 @@ impl Curve2 {
         }
 
         Curve2::from_points(&new_points, self.tol, self.is_closed)
-    }
-
-    /// Given a full ray, this method will attempt to create a `SpanningRay` which crosses the
-    /// curve.  This will require that the ray intersects the curve at exactly two points,
-    /// otherwise `None` will be returned.  The resulting ray, if successful, will have the same
-    /// direction as the full ray, but the origin will be the earliest point of intersection with
-    /// the curve.
-    ///
-    /// # Arguments
-    ///
-    /// * `full_ray`: the full test ray to attempt to span the curve
-    ///
-    /// returns: Option<SpanningRay>
-    ///
-    /// # Examples
-    ///
-    /// ```
-    ///
-    /// ```
-    pub fn try_create_spanning_ray(&self, full_ray: &Ray) -> Option<SpanningRay> {
-        spanning_ray(&self.shape, full_ray)
     }
 
     /// Get the total turning angle of the curve. A closed curve will return a value of either +2π
