@@ -441,7 +441,7 @@ mod tests {
     use super::*;
     use crate::common::points::{mean_point, transform_points};
     use crate::geom2::align2::{AlignStorage2, Dof3};
-    use crate::geom2::{BoundaryData2, BoundaryEditor, CompositeCurve2};
+    use crate::geom2::{BoundaryData2, BoundaryEditor, CompositeCurve2, Curve2};
     use crate::{Iso2, Polyline2};
     use approx::assert_relative_eq;
     use std::f64::consts::PI;
@@ -546,7 +546,7 @@ mod tests {
     #[test]
     fn boundary_with_arcs_recovers_disturbance() -> Result<()> {
         let boundary = stadium_boundary();
-        let points = boundary.to_points(1e-4)?;
+        let points = boundary.to_points(1e-4);
 
         let disturb = Iso2::new(crate::Vector2::new(0.03, -0.02), 5.0 * PI / 180.0);
         let moved = transform_points(&points, &disturb);

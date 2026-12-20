@@ -2,7 +2,7 @@ use crate::bounding::Aabb2;
 use crate::common::vec_dot_from_str;
 use crate::conversions::{array_to_points2, dvec_from_array, dvec_to_array, points_to_array};
 use crate::geom2::{Iso2, Line2, Point2, SurfacePoint2, Vector2};
-use engeom::geom2::BoundaryEditor;
+use engeom::geom2::{BoundaryEditor, Curve2};
 use numpy::ndarray::{Array1, Array2};
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
@@ -211,16 +211,13 @@ impl CompositeCurve2 {
     }
 
     fn at_closest_to_point(&self, point: &Point2) -> (u32, Manifold1Pos2) {
-        let (id, m) = self.inner.at_closest_to_point(point.get_inner());
+        let (id, m) = self.inner.at_closest_to_point_with_id(point.get_inner());
         (id, Manifold1Pos2::from_inner(m))
     }
 
-    fn to_points<'py>(&self, py: Python<'py>, tol: f64) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        let pts = self
-            .inner
-            .to_points(tol)
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        Ok(points_to_array(&pts).into_pyarray(py))
+    fn to_points<'py>(&self, py: Python<'py>, tol: f64) -> Bound<'py, PyArray2<f64>> {
+        let pts = self.inner.to_points(tol);
+        points_to_array(&pts).into_pyarray(py)
     }
 
     #[getter]

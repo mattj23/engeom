@@ -3,7 +3,7 @@
 use crate::common::consensus::weights::{MagsacWeight, estimate_sigma_max};
 use crate::common::points::dist;
 use crate::common::{PCoords, RefinementHalt, SPCoords, SolveQuality, TerminationReason};
-use crate::geom2::{CompositeCurve2, Manifold1Pos2};
+use crate::geom2::{CompositeCurve2, Curve2, Manifold1Pos2};
 use crate::na::{DVector, Dyn, Matrix, Owned, U1, Vector};
 use crate::{Point2, Result, SurfacePoint2, VecDot};
 use levenberg_marquardt::{LeastSquaresProblem, LevenbergMarquardt};
@@ -275,7 +275,7 @@ impl BoundaryFittable for BoundaryToPoints<'_> {
         weights.fill(1.0);
 
         for i in 0..self.points.len() {
-            let (_, m) = boundary.at_closest_to_point(&self.points[i]);
+            let m = boundary.at_closest_to_point(&self.points[i]);
             if self.ignore_ends {
                 weights[i] = if bounds.contains(&m.l) { 1.0 } else { 0.0 };
             }
@@ -286,7 +286,7 @@ impl BoundaryFittable for BoundaryToPoints<'_> {
     }
 
     fn residual_only(&self, sample_i: usize, boundary: &CompositeCurve2) -> f64 {
-        let (_, m) = boundary.at_closest_to_point(&self.points[sample_i]);
+        let m = boundary.at_closest_to_point(&self.points[sample_i]);
         signed_residual(&m, &self.points[sample_i])
     }
 }
@@ -418,7 +418,7 @@ impl BoundaryFittable for BoundaryToSurfacePoints<'_> {
         weights.fill(1.0);
 
         for i in 0..self.points.len() {
-            let (_, m) = boundary.at_closest_to_point(&self.points[i]);
+            let m = boundary.at_closest_to_point(&self.points[i]);
             let dot = self.points[i].normal.dot(&m.normal);
             weights[i] = match self.weight_mode {
                 VecDot::AsIs => dot,
@@ -437,7 +437,7 @@ impl BoundaryFittable for BoundaryToSurfacePoints<'_> {
     }
 
     fn residual_only(&self, sample_i: usize, boundary: &CompositeCurve2) -> f64 {
-        let (_, m) = boundary.at_closest_to_point(&self.points[sample_i]);
+        let m = boundary.at_closest_to_point(&self.points[sample_i]);
         signed_residual(&m, &self.points[sample_i])
     }
 }
@@ -743,8 +743,8 @@ mod tests {
         let outside = Point2::new(0.5, -0.25);
         let inside = Point2::new(0.5, 0.25);
 
-        let (_, m_out) = square.at_closest_to_point(&outside);
-        let (_, m_in) = square.at_closest_to_point(&inside);
+        let m_out = square.at_closest_to_point(&outside);
+        let m_in = square.at_closest_to_point(&inside);
 
         let r_out = signed_residual(&m_out, &outside);
         let r_in = signed_residual(&m_in, &inside);
@@ -778,7 +778,7 @@ mod tests {
         );
 
         for p in &samples {
-            let (_, m) = square.at_closest_to_point(p);
+            let m = square.at_closest_to_point(p);
             assert_relative_eq!(signed_residual(&m, p).abs(), dist(&m, p), epsilon = 1e-12);
         }
     }

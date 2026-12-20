@@ -1,5 +1,5 @@
 use crate::common::hash::HashMap;
-use crate::geom2::{BCursor, BoundaryEditor, BoundaryElement2, CompositeCurve2, Segment2};
+use crate::geom2::{BCursor, BoundaryEditor, CompositeCurve2, Curve2, Segment2};
 use crate::{Arc2, Iso2, Point2, Result};
 use serde::{Deserialize, Serialize};
 // ===============================================================================================
@@ -291,7 +291,7 @@ impl BoundaryData2 {
     /// Attempts to create a boundary from the current data. Will return an error if something in
     /// the process fails.
     pub fn try_to_boundary(&self) -> Result<CompositeCurve2> {
-        let mut elements: Vec<(u32, Box<dyn BoundaryElement2 + Send + Sync>)> = Vec::new();
+        let mut elements: Vec<(u32, Box<dyn Curve2>)> = Vec::new();
         for (id, e) in self.iter() {
             let start = self.start_point_of(id)?;
             match e {

@@ -6,7 +6,7 @@ use crate::common::{
     shortest_angle_between,
 };
 use crate::geom2::aabb2::arc_aabb2;
-use crate::geom2::{Aabb2, BoundaryElement2, Manifold1Pos2, directed_angle, rot90};
+use crate::geom2::{Aabb2, Curve2, Manifold1Pos2, directed_angle, rot90};
 use crate::{AngleInterval, Circle2, IntervalOps, Point2, Result, UnitVec2};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
@@ -311,14 +311,21 @@ impl Arc2 {
     pub fn aabb(&self) -> Aabb2 {
         arc_aabb2(&self.circle(), self.angle0, self.angle)
     }
-}
 
-impl BoundaryElement2 for Arc2 {
-    fn length(&self) -> f64 {
-        Arc2::length(self)
-    }
-
-    fn at_length(&self, length: f64) -> Manifold1Pos2 {
+    /// The manifold position at a given length along the arc, measured from its start.
+    ///
+    /// Unlike [`Curve2::at_length`] this does not require the length to lie within the arc's
+    /// domain `[0, length()]`; a length outside it continues around the arc's supporting circle
+    /// in the arc's own winding direction. It is up to the caller to pass a length in the domain
+    /// if the operation calls for one.
+    ///
+    /// # Arguments
+    ///
+    /// * `length`: the length along the arc, measured from its start, which may fall outside the
+    ///   arc's own domain
+    ///
+    /// returns: Manifold1Pos2
+    pub fn pos_at_length(&self, length: f64) -> Manifold1Pos2 {
         // Get the point at the specified length along the arc
         let point = self.point_at_length(length);
 
@@ -331,21 +338,22 @@ impl BoundaryElement2 for Arc2 {
 
         Manifold1Pos2::new(length, point, direction, normal)
     }
+}
 
-    ///
-    ///
-    /// # Arguments
-    ///
-    /// * `point`:
-    ///
-    /// returns: Manifold1Pos2
-    ///
-    /// # Examples
-    ///
-    /// ```
-    ///
-    /// ```
-    fn closest_to_point(&self, point: &dyn PCoords<2>) -> Manifold1Pos2 {
+impl Curve2 for Arc2 {
+    fn length(&self) -> f64 {
+        Arc2::length(self)
+    }
+
+    fn at_length(&self, length: f64) -> Option<Manifold1Pos2> {
+        if length < 0.0 || length > Arc2::length(self) {
+            None
+        } else {
+            Some(self.pos_at_length(length))
+        }
+    }
+
+    fn at_closest_to_point(&self, point: &dyn PCoords<2>) -> Manifold1Pos2 {
         let point = Point2::from(point.coords());
         let theta = self.circle().angle_of_point(&point);
         let t = if self.is_theta_on_arc(theta) {
@@ -356,11 +364,19 @@ impl BoundaryElement2 for Arc2 {
             if d0 < d1 { 0.0 } else { self.length() }
         };
 
-        self.at_length(t)
+        self.pos_at_length(t)
     }
 
     fn aabb(&self) -> Aabb2 {
-        self.aabb()
+        Arc2::aabb(self)
+    }
+
+    fn at_start(&self) -> Manifold1Pos2 {
+        self.pos_at_length(0.0)
+    }
+
+    fn at_end(&self) -> Manifold1Pos2 {
+        self.pos_at_length(Arc2::length(self))
     }
 
     fn to_points(&self, tol: f64) -> Vec<Point2> {
@@ -454,7 +470,7 @@ mod tests {
         // Arc starts at (1,0), ends at (-1,0), center at (0,0)
         let arc = Arc2::new(Point2::origin(), 1.0, 0.0, PI);
         let test_point = Point2::new(0.0, 2.0);
-        let closest = arc.closest_to_point(&test_point);
+        let closest = arc.at_closest_to_point(&test_point);
 
         assert_relative_eq!(closest.point, Point2::new(0.0, 1.0), epsilon = 1e-8);
     }
@@ -464,7 +480,7 @@ mod tests {
         // Arc starts at (1,0), ends at (-1,0), center at (0,0)
         let arc = Arc2::new(Point2::origin(), 1.0, 0.0, PI);
         let test_point = Point2::new(2.0, -1.0);
-        let closest = arc.closest_to_point(&test_point);
+        let closest = arc.at_closest_to_point(&test_point);
 
         assert_relative_eq!(closest.point, Point2::new(1.0, 0.0), epsilon = 1e-8);
     }
@@ -474,7 +490,7 @@ mod tests {
         // Arc starts at (1,0), ends at (-1,0), center at (0,0)
         let arc = Arc2::new(Point2::origin(), 1.0, 0.0, PI);
         let test_point = Point2::new(-2.0, -1.0);
-        let closest = arc.closest_to_point(&test_point);
+        let closest = arc.at_closest_to_point(&test_point);
 
         assert_relative_eq!(closest.point, Point2::new(-1.0, 0.0), epsilon = 1e-8);
     }
@@ -495,7 +511,7 @@ mod tests {
             for _ in 0..1000 {
                 let test_point = rnd.point(15.0);
                 let expected = curve.at_closest_to_point(&test_point);
-                let actual = arc.closest_to_point(&test_point);
+                let actual = arc.at_closest_to_point(&test_point);
 
                 // The difference in distance must be within the original tolerance
                 let expected_dist = dist(&expected, &test_point);

@@ -3,7 +3,7 @@ use std::f64::consts::TAU;
 use crate::common::arc_segments_for_tol;
 use crate::common::transform_points;
 use crate::common::triangulation::ParallelBuilder;
-use crate::geom2::CompositeCurve2;
+use crate::geom2::{CompositeCurve2, Curve2};
 use crate::geom3::IsoExtensions3;
 use crate::geom3::align3::{AlignSurfMatch3, SurfaceTarget3};
 use crate::{Iso3, Mesh3, Point2, Point3, Result, To2D, To3D, UnitVec3, Vector3};
@@ -54,7 +54,7 @@ impl ExtrudedProfile3 {
     }
 
     pub fn to_mesh(&self, tol: f64) -> Result<Mesh3> {
-        let points = self.shape.to_points(tol)?.to_3d();
+        let points = self.shape.to_points(tol).to_3d();
         let mut builder = ParallelBuilder::new(points.len(), false);
 
         let p0 = transform_points(&points, &self.start);
@@ -83,7 +83,7 @@ impl SurfaceTarget3 for ExtrudedProfile3 {
         let lp2 = lp3.to_2d();
 
         // Now we get the closest point on the profile and create the local 3d point and normal
-        let (_, m) = self.shape.at_closest_to_point(&lp2);
+        let m = self.shape.at_closest_to_point(&lp2);
         let lc3 = Point3::new(m.point.x, m.point.y, lp3.z);
         let ln3 = UnitVec3::new_normalize(m.normal.into_inner().to_3d());
 
@@ -157,7 +157,7 @@ impl RevolvedProfile3 {
     /// returns: `Result<Mesh3>`, failing if the profile produced no points, if the profile lies
     /// entirely on the axis of revolution, or if `tol` is invalid
     pub fn to_mesh(&self, tol: f64) -> Result<Mesh3> {
-        let points = self.shape.to_points(tol)?.to_3d();
+        let points = self.shape.to_points(tol).to_3d();
 
         // Find the largest radius
         let r_max = points
@@ -206,7 +206,7 @@ impl SurfaceTarget3 for RevolvedProfile3 {
 
         // Query the 2D profile with (radius, axial) coordinates
         let lp2 = Point2::new(r, lp3.y);
-        let (_, m) = self.shape.at_closest_to_point(&lp2);
+        let m = self.shape.at_closest_to_point(&lp2);
 
         // Reconstruct the 3D closest point and surface normal at the same azimuthal angle
         let (cos_phi, sin_phi) = (phi.cos(), phi.sin());

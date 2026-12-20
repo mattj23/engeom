@@ -248,6 +248,55 @@ one blanket implementation over the trait, since the `is_on` rule is expressible
 implementations become one and `Circle2` and `Arc2` become alignment targets for free, or something
 resists and names the place the category is wrong. This belongs inside the increment, not after it.
 
+## What the trait increment found (2026-12-20)
+
+Written after the fact, against the four contracts above.
+
+**The collapse held, and further than it was supposed to.** A single
+`impl<T: Curve2> SurfaceTarget2 for T` compiles alongside the hand-written implementation for
+`CurveGroup2`, because `CurveGroup2` is a local type which does not implement `Curve2` and no
+other crate can make it, so the compiler can prove the two do not overlap. Three hand-written
+implementations became one. `Segment2`, `Arc2` and `Circle2` became alignment targets with no code
+of their own at all, which is tested. `CurveGroup2` keeps its own because it judges a match against
+the member curve that owns it rather than against itself, which is a property of a collection and
+not of a curve.
+
+**The generic `is_on` rule rests on exact floating-point comparisons, so it was measured rather
+than assumed.** The rule reads `is_closed() || (0 < l < length())`, which only replaces the
+polyline's old edge-index test if a clamped projection reports a length that is bit-for-bit `0.0`
+or `length()`. It does: `stress_the_length_rule_agrees_with_the_index_rule_on_an_open_end` puts
+four thousand probes against randomly shaped open polylines and the two rules never disagree. The
+reason is that each cumulative length is built as `fl(previous + edge)`, and for `b = fl(a + e)`
+the difference `b - a` is exactly representable, so the interpolation at a fraction of `1.0`
+returns `b` and not a neighbour of it. A defensive branch in `length_along` was written first,
+then deleted once the measurement said it was guarding nothing.
+
+**Contract 1 gave up half of itself.** No call site in the workspace asks an element for a position
+outside its own domain, so the plan to keep the extrapolating form on both elements was more than
+the evidence supported. `Segment2` needed nothing: `at_t` already extrapolates. `Arc2` keeps the
+form as `pos_at_length`, under a new name because an inherent `at_length` would have silently
+shadowed the trait's.
+
+**Two contracts the note did not see.** `Boundary2::at_closest_to_point` returned
+`(u32, Manifold1Pos2)`, the element id along with the position, which as an inherent method would
+have shadowed the trait's method of the same name and quietly won wherever the receiver's type was
+known. It is now `at_closest_to_point_with_id`, and most of its call sites wanted only the position
+and became shorter. Separately, `Circle2::at_closest_to_point` reported its length from
+`angle_of_point`, which answers in `(-pi, pi]`, so half of every circle's perimeter sat at a
+negative length and no circle could honour a domain of `[0, length()]`. It now wraps into the
+domain; nothing in the workspace was reading that length.
+
+**Contract 3 was half wrong.** `CONVENTIONS.md:184` is a Python property-against-method decision,
+not a record of the `at_front`/`at_start` drift, and it still stands. The drift itself turned out
+to be worth keeping rather than fixing: the polyline's `at_front` and `at_back` answer cursors
+while the trait's `at_start` and `at_end` answer positions, so collapsing the two spellings would
+have created exactly the shadowing that the rest of this increment went out of its way to avoid.
+
+**What it cost a Rust caller.** `CompositeCurve2` gave up its inherent `length`, `at_length`,
+`is_closed`, `aabb`, `at_start`, `at_end` and `to_points`, all of which the trait now provides, so
+code holding one needs `use engeom::geom2::Curve2;` in scope. Python is untouched, since the
+bindings call through the trait on the Rust side and expose the same methods they always did.
+
 ## The names
 
 If the polyline takes its own name, the composite has to take one too, and the reason is the same in

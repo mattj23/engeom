@@ -1790,7 +1790,7 @@ impl Arc2 {
     }
 
     fn to_points<'py>(&self, py: Python<'py>, tol: f64) -> Bound<'py, PyArray2<f64>> {
-        use engeom::geom2::BoundaryElement2;
+        use engeom::geom2::Curve2;
         let points = self.inner.to_points(tol);
         points_to_array(&points).into_pyarray(py)
     }

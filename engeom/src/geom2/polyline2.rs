@@ -5,7 +5,8 @@ use crate::errors::InvalidGeometry;
 use crate::geom2::Aabb2;
 use crate::geom2::hull::convex_hull_2d;
 use crate::geom2::{
-    Iso2, Point2, Segment2, SurfacePoint2, UnitVec2, Vector2, intersection_param, signed_angle,
+    Curve2, Iso2, Manifold1Pos2, Point2, Segment2, SurfacePoint2, UnitVec2, Vector2,
+    intersection_param, signed_angle,
 };
 use crate::io::{read_tc_curve2_file, write_tc_curve2_file};
 use crate::na::SVector;
@@ -184,9 +185,28 @@ impl<'a> CurveStation2<'a> {
 
     /// Returns the total length of the curve (in world units) up to this station. This would be
     /// the length of the curve if it were cut at this station and then straightened out.
+    ///
+    /// A station at a vertex reports that vertex's own cumulative length to the bit, which is
+    /// what lets generic code written against [`Curve2`] decide whether a projection clamped to an
+    /// open end by comparing the length against `0.0` and `length()`. Each cumulative length is
+    /// built as the one before it plus an edge length, and for `b = fl(a + e)` the difference
+    /// `b - a` is exactly representable, so `a + (b - a) * 1.0` returns `b` rather than a
+    /// neighbouring value.
     pub fn length_along(&self) -> f64 {
         let l = &self.curve.lengths;
         l[self.index] + (l[self.index + 1] - l[self.index]) * self.fraction
+    }
+
+    /// Returns this station's position as a plain [`Manifold1Pos2`], which is the form every
+    /// [`Curve2`] answers with. The cursor's borrow of the curve and its vertex indices are
+    /// dropped; what remains is the length, the point, the direction and the normal.
+    pub fn to_manifold_pos(&self) -> Manifold1Pos2 {
+        Manifold1Pos2::new(
+            self.length_along(),
+            self.point,
+            self.direction(),
+            self.normal(),
+        )
     }
 
     /// Create a SurfacePoint2 from this station, where the point is the same as the station's
@@ -978,6 +998,49 @@ impl Polyline2 {
             self.vtx(i1),
             self.vtx(i2),
         ))
+    }
+}
+
+/// A polyline is the sampled form of a curve: its geometry is already linear between its
+/// vertices, so [`Curve2::to_points`] ignores the tolerance it is given and hands back the
+/// vertices themselves.
+///
+/// Three of these methods shadow inherent methods of the same name which answer a
+/// [`CurveStation2`] instead of a [`Manifold1Pos2`]. The inherent method wins wherever the
+/// receiver is known to be a `Polyline2`, so the cursor is what ordinary code keeps getting; the
+/// trait form is reached through a generic parameter or a `dyn Curve2`, or by spelling the trait
+/// out as `Curve2::at_length(&curve, l)`.
+impl Curve2 for Polyline2 {
+    fn length(&self) -> f64 {
+        Polyline2::length(self)
+    }
+
+    fn at_length(&self, length: f64) -> Option<Manifold1Pos2> {
+        Polyline2::at_length(self, length).map(|s| s.to_manifold_pos())
+    }
+
+    fn at_closest_to_point(&self, point: &dyn PCoords<2>) -> Manifold1Pos2 {
+        Polyline2::at_closest_to_point(self, &Point2::from(point.coords())).to_manifold_pos()
+    }
+
+    fn aabb(&self) -> Aabb2 {
+        Polyline2::aabb(self)
+    }
+
+    fn to_points(&self, _tol: f64) -> Vec<Point2> {
+        self.clone_points()
+    }
+
+    fn is_closed(&self) -> bool {
+        Polyline2::is_closed(self)
+    }
+
+    fn at_start(&self) -> Manifold1Pos2 {
+        self.at_front().to_manifold_pos()
+    }
+
+    fn at_end(&self) -> Manifold1Pos2 {
+        self.at_back().to_manifold_pos()
     }
 }
 

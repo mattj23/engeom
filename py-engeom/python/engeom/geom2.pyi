@@ -3395,7 +3395,6 @@ class CompositeCurve2:
 
         :param tol: the maximum chord deviation from the true geometry.
         :return: a numpy array of shape ``(N, 2)`` containing the sampled points.
-        :raises ValueError: if sampling fails.
         """
         ...
 

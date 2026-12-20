@@ -4,8 +4,8 @@ use crate::airfoil2::{AfEdge, AfEdgeGeometry, SectionInput};
 use crate::common::cubic_spline::{SplineBuildFn, fit_spline_to_points};
 use crate::common::{PCoords, dist, mid_point};
 use crate::geom2::{
-    BndBuildFn, BoundaryData2, BoundaryEditor, BoundaryElement2, BoundaryFitOptions, CubicSpline2,
-    LineOps2, Segment2, fit_boundary_to_points, signed_angle,
+    BndBuildFn, BoundaryData2, BoundaryEditor, BoundaryFitOptions, CubicSpline2, Curve2, LineOps2,
+    Segment2, fit_boundary_to_points, signed_angle,
 };
 use crate::{
     Arc2, Circle2, DVector, Iso2, Line2, Point2, Polyline2, Result, SurfacePoint2, Vector2,

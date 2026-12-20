@@ -4,13 +4,14 @@ use crate::common::{Intersection, PCoords, signed_compliment_2pi};
 use crate::geom2::aabb2::circle_aabb2;
 use crate::geom2::line2::intersect_lines;
 use crate::geom2::{
-    Aabb2, Iso2, Line2, LineOps2, Manifold1Pos2, Point2, Segment2, Vector2, rot90, signed_angle,
+    Aabb2, Curve2, Iso2, Line2, LineOps2, Manifold1Pos2, Point2, Segment2, Vector2, rot90,
+    signed_angle,
 };
 use crate::na::SVector;
 use crate::{AngleDir, AngleInterval, IntervalOps, SurfacePoint2, UnitVec2};
 use crate::{Arc2, Result};
 use serde::{Deserialize, Serialize};
-use std::f64::consts::FRAC_PI_2;
+use std::f64::consts::{FRAC_PI_2, TAU};
 use std::ops;
 
 mod fitting;
@@ -391,7 +392,7 @@ impl Circle2 {
     /// # Examples
     ///
     /// ```
-    /// use std::f64::consts::FRAC_PI_2;
+    /// use std::f64::consts::{FRAC_PI_2, TAU};
     /// use engeom::{Circle2, Point2};
     /// use approx::assert_relative_eq;
     ///
@@ -451,7 +452,7 @@ impl Circle2 {
     /// # Examples
     ///
     /// ```
-    /// use std::f64::consts::FRAC_PI_2;
+    /// use std::f64::consts::{FRAC_PI_2, TAU};
     /// use engeom::{Circle2, Point2};
     /// use approx::assert_relative_eq;
     ///
@@ -770,14 +771,18 @@ impl Circle2 {
 
     /// Return a surface manifold position on the circle perimeter closest to a test entity.
     ///
+    /// The position's length is reported in the circle's manifold domain, `[0, 2*pi*r)`, measured
+    /// counter-clockwise from the point at an angle of zero. This is a wrap of what
+    /// [`Circle2::angle_of_point`] answers, which is in `(-pi, pi]` and so would place half of the
+    /// perimeter at a negative length.
+    ///
     /// # Arguments
     ///
     /// * `p`: a test entity with coordinates
     ///
     /// returns: Manifold1Pos2
     pub fn at_closest_to_point(&self, p: &impl PCoords<2>) -> Manifold1Pos2 {
-        let theta = self.angle_of_point(p);
-        self.at_angle(theta)
+        self.at_angle(self.angle_of_point(p).rem_euclid(TAU))
     }
 
     /// Returns a new circle with its center moved by the given isometry, without modifying the
@@ -847,6 +852,38 @@ impl Circle2 {
     /// Returns the axis-aligned bounding box of the circle, computed on demand.
     pub fn aabb(&self) -> Aabb2 {
         circle_aabb2(&self.center, self.radius)
+    }
+}
+
+/// A circle is the one closed analytic curve in `geom2`, and the only implementor of [`Curve2`]
+/// whose domain wraps: a projection onto it never clamps to an end, because it has none.
+impl Curve2 for Circle2 {
+    fn length(&self) -> f64 {
+        TAU * self.radius
+    }
+
+    fn at_length(&self, length: f64) -> Option<Manifold1Pos2> {
+        if length < 0.0 || length > Curve2::length(self) {
+            None
+        } else {
+            Some(self.at_angle(length / self.radius))
+        }
+    }
+
+    fn at_closest_to_point(&self, point: &dyn PCoords<2>) -> Manifold1Pos2 {
+        Circle2::at_closest_to_point(self, &Point2::from(point.coords()))
+    }
+
+    fn aabb(&self) -> Aabb2 {
+        Circle2::aabb(self)
+    }
+
+    fn to_points(&self, tol: f64) -> Vec<Point2> {
+        Arc2::from_circle(*self, 0.0, TAU).to_points(tol)
+    }
+
+    fn is_closed(&self) -> bool {
+        true
     }
 }
 

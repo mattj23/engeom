@@ -231,6 +231,7 @@ mod tests {
     use super::*;
     use crate::AngleDir::{Ccw, Cw};
     use crate::common::points::to_points;
+    use crate::geom2::Curve2;
     use approx::assert_relative_eq;
     use std::f64::consts::PI;
 
