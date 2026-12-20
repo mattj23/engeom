@@ -22,7 +22,7 @@ use crate::common::consensus::{ConsensusModel, Magsac};
 use crate::geom3::{IsoExtensions3, SvdBasis3};
 use crate::{Circle2, Iso3, Point2, Point3, Result, UnitVec3, Vector3};
 use levenberg_marquardt::{LeastSquaresProblem, LevenbergMarquardt};
-use parry3d_f64::na::{Dyn, Matrix, Owned, U1, U6, UnitQuaternion, Vector, Vector6};
+use nalgebra::{Dyn, Matrix, Owned, U1, U6, UnitQuaternion, Vector, Vector6};
 
 /// The Euclidean distance from a point to the nearest point on a 3D circle defined by its center,
 /// unit normal, and radius. It combines the out-of-plane offset with the in-plane radial deviation.
@@ -380,7 +380,7 @@ mod tests {
     use crate::{Point3, Result, UnitVec3, Vector3};
     use approx::assert_relative_eq;
     use levenberg_marquardt::LeastSquaresProblem;
-    use parry3d_f64::na::Vector6;
+    use nalgebra::Vector6;
     use std::f64::consts::TAU;
 
     fn tilted() -> Circle3 {

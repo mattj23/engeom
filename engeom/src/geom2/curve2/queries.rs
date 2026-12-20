@@ -1,10 +1,12 @@
-use crate::common::points::{dist, max_point_in_direction};
+use crate::common::points::{dist, finite_query_point, max_point_in_direction};
+use crate::common::{FromParry, ToParry};
 use crate::common::{Intersection, PCoords};
+use crate::geom2::Aabb2;
 use crate::geom2::line2::slab_method2;
 use crate::geom2::{LineOps2, intersection_param};
 use crate::{Curve2, CurveStation2, Iso2, Point2, Result, SurfacePoint2, Vector2};
 use parry2d_f64::partitioning::TraversalAction;
-use parry2d_f64::query::{ClosestPoints, PointQueryWithLocation, closest_points};
+use parry2d_f64::query::{PointQueryWithLocation, distance};
 
 impl Curve2 {
     /// Returns the `CurveStation2` whose point is closest to `test_point`.
@@ -15,13 +17,15 @@ impl Curve2 {
     ///
     /// returns: CurveStation2
     pub fn at_closest_to_point(&self, test_point: &impl PCoords<2>) -> CurveStation2<'_> {
-        let p = Point2::from(test_point.coords());
-        let (prj, loc) = self.shape.project_local_point_and_get_location(&p, false);
+        let p = finite_query_point(test_point);
+        let (prj, loc) = self
+            .shape
+            .project_local_point_and_get_location(p.to_parry(), false);
         let (edge_index, sp) = loc;
         let dir = self.dir_of_edge(edge_index as usize);
 
         CurveStation2::new(
-            prj.point,
+            Point2::from_parry(prj.point),
             dir,
             edge_index as usize,
             sp.barycentric_coordinates()[1],
@@ -37,10 +41,11 @@ impl Curve2 {
     ///
     /// returns: f64
     pub fn dist_to_point(&self, test_point: &Point2) -> f64 {
+        let test_point = &finite_query_point(test_point);
         let (prj, _) = self
             .shape
-            .project_local_point_and_get_location(test_point, false);
-        dist(&prj.point, test_point)
+            .project_local_point_and_get_location(test_point.to_parry(), false);
+        dist(&Point2::from_parry(prj.point), test_point)
     }
 
     /// Find the point on the curve which is the maximum in the direction of the given vector.
@@ -112,7 +117,7 @@ impl Curve2 {
                 candidates.push(data)
             };
 
-            if !slab_method2(&node.aabb(), &line.origin(), &r_inv) {
+            if !slab_method2(&Aabb2::from_parry(node.aabb()), &line.origin(), &r_inv) {
                 TraversalAction::Prune
             } else {
                 TraversalAction::Continue
@@ -132,14 +137,24 @@ impl Curve2 {
         results
     }
 
+    /// The shortest distance between this curve and another.
+    ///
+    /// The result is never negative, and is zero when the two curves touch or cross. Two curves
+    /// which cross come back at zero only within rounding, so a caller must not test the result
+    /// against zero for equality.
+    ///
+    /// A curve is a curve and not the region it may enclose, so a closed curve lying wholly inside
+    /// another is at the distance to the nearest wall rather than at zero.
+    ///
+    /// # Arguments
+    ///
+    /// * `other`: the curve to measure to
+    ///
+    /// returns: `Result<f64>`, failing only if the underlying geometry library cannot measure this
+    /// pair of shapes
     pub fn distance_to_other(&self, other: &Curve2) -> Result<f64> {
-        let identity = Iso2::identity();
-        let pair = closest_points(&identity, &self.shape, &identity, &other.shape, f64::MAX)?;
-        match pair {
-            ClosestPoints::Disjoint => Ok(f64::MAX),
-            ClosestPoints::Intersecting => Ok(0.0),
-            ClosestPoints::WithinMargin(a, b) => Ok(dist(&a, &b)),
-        }
+        let identity = Iso2::identity().to_parry();
+        Ok(distance(&identity, &self.shape, &identity, &other.shape)?.distance)
     }
 }
 
@@ -300,16 +315,22 @@ mod tests {
 
     // --- Distance between two curves -----------------------------------------------------------
     //
-    // `distance_to_other` asks the geometry library for the closest pair of points with a margin
-    // of `f64::MAX` and then matches on a three variant answer: a disjoint pair becomes
-    // `f64::MAX`, an intersecting pair becomes zero, and anything else is the measured gap.
+    // `distance_to_other` asks the geometry library for the distance between the two underlying
+    // shapes and reports it. The answer is documented as non-negative, and zero when the shapes
+    // touch or penetrate.
     //
-    // Measured on parry 0.25.1: with that margin, every pair of curves tried comes back as the
-    // measured gap, including curves that cross, touch, share a vertex, overlap along an edge,
-    // or are the same curve. Neither of the other two arms was reachable, so the behavior worth
-    // pinning is the one arm that fires: a real distance, never `f64::MAX`. Note that crossing
-    // curves come back near zero rather than at zero (1.1e-16 for the case below), so a caller
-    // must not test the result against zero for equality.
+    // These tests were written against the older formulation, which asked instead for the closest
+    // pair of points with a margin of `f64::MAX` and matched on a three variant answer: a disjoint
+    // pair became `f64::MAX`, an intersecting pair became zero, and anything else was the measured
+    // gap. Measured on parry 0.25.1, every pair of curves tried came back through the third arm,
+    // so the first two were unreachable and the second test below exists to say that the
+    // `f64::MAX` sentinel never escaped into a caller's hands. parry 0.31 answers a plain distance
+    // with no sentinel to escape, so that arm is gone rather than merely unreachable; the test is
+    // kept because its other three assertions, finiteness, symmetry, and the closest vertex pair
+    // as an upper bound, say what the query means and are not otherwise covered.
+    //
+    // Note that crossing curves come back near zero rather than at zero (1.1e-16 for the case
+    // below), so a caller must not test the result against zero for equality.
 
     #[test]
     fn distance_to_other_measures_the_gap_between_two_curves() {
@@ -351,8 +372,8 @@ mod tests {
 
     #[test]
     fn distance_to_other_always_measures_and_never_reports_a_disjoint_pair() {
-        // The `f64::MAX` arm would be silent: a caller would see an absurd distance rather than
-        // an error. Nothing in engeom can produce it today, and this states that.
+        // A sentinel distance would be silent: a caller would see an absurd number rather than an
+        // error. There is no longer an arm that could produce one, and this states that.
         let unit_square = Curve2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
 
         let mut rg = RandomGeometry2::from_seed(31);
@@ -361,7 +382,7 @@ mod tests {
 
             let d = unit_square.distance_to_other(&other).unwrap();
             assert!(d.is_finite(), "distance was not finite");
-            assert!(d < f64::MAX, "distance came back as the disjoint sentinel");
+            assert!(d < f64::MAX, "distance came back as a sentinel");
 
             // Measuring the other way round has to give the same answer
             let back = other.distance_to_other(&unit_square).unwrap();

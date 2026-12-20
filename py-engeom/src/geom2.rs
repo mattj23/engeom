@@ -7,11 +7,11 @@ use crate::conversions::{
 };
 use engeom::To3D;
 use engeom::geom2::IsoExtensions2;
+use nalgebra::{Translation2, UnitComplex};
 use numpy::ndarray::{Array1, Array2};
 use numpy::{
     IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods,
 };
-use parry2d_f64::na::{Translation2, UnitComplex};
 use pyo3::exceptions::{PyIOError, PyIndexError, PyValueError};
 use pyo3::prelude::PyAnyMethods;
 use pyo3::types::PySliceMethods;
@@ -2186,7 +2186,7 @@ impl Curve2 {
             .make_hull()
             .ok_or(PyValueError::new_err("Could not compute convex hull"))?;
 
-        let result = points_to_array(hull.points());
+        let result = points_to_array(&hull);
         Ok(result.into_pyarray(py))
     }
 

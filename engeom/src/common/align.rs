@@ -4,7 +4,7 @@ pub mod multi_params;
 pub(crate) mod reference;
 
 use crate::common::vec_f64::mean_and_stdev;
-use parry3d_f64::na::Isometry;
+use nalgebra::Isometry;
 
 pub use error::AlignError;
 pub use levenberg_marquardt::TerminationReason;
@@ -354,7 +354,7 @@ pub enum DistMode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use parry3d_f64::na::UnitComplex;
+    use nalgebra::UnitComplex;
 
     fn alignment_with(residuals: Vec<f64>) -> Alignment<UnitComplex<f64>, 2> {
         let i = Isometry::identity();

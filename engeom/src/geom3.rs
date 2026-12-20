@@ -23,7 +23,7 @@ mod unroll_transform;
 mod xyz_quat;
 mod xyzwpr;
 
-use parry3d_f64::na::UnitQuaternion;
+use nalgebra::UnitQuaternion;
 
 use crate::common::surface_point::{SurfacePoint, SurfacePointCollection};
 use crate::common::svd_basis::SvdBasis;
@@ -41,7 +41,6 @@ pub use iso3::IsoExtensions3;
 pub use line3::Line3;
 pub use manifold::Manifold1Pos3;
 pub use mesh::{FlatDomain, Mesh3, MeshCollisionSet, MeshData3, MeshView3, PlanarSection};
-use parry3d_f64::query::Ray;
 pub use planar_map::{PlanarMap, PlaneFrame};
 pub use plane3::Plane3;
 pub use point_cloud::{
@@ -57,10 +56,15 @@ pub use unroll_transform::UnrollTransform;
 pub use xyz_quat::XyzQuat;
 pub use xyzwpr::XyzWpr;
 
-pub type Point3 = parry3d_f64::na::Point3<f64>;
-pub type Vector3 = parry3d_f64::na::Vector3<f64>;
-pub type UnitVec3 = parry3d_f64::na::Unit<Vector3>;
-pub type Iso3 = parry3d_f64::na::Isometry3<f64>;
+pub type Point3 = nalgebra::Point3<f64>;
+pub type Vector3 = nalgebra::Vector3<f64>;
+pub type UnitVec3 = nalgebra::Unit<Vector3>;
+pub type Iso3 = nalgebra::Isometry3<f64>;
+
+/// A half-infinite line in 3D space, starting at an origin and extending in a direction.
+///
+/// This is one of `engeom`'s 3D geometric primitives.
+pub type Ray3 = crate::common::ray::Ray<3>;
 pub type KdTree3 = crate::common::kd_tree::KdTree<3>;
 
 /// A point in 3D space paired with a unit normal direction, representing a position on a
@@ -76,7 +80,10 @@ pub type Align3 = crate::common::align::Alignment<UnitQuaternion<f64>, 3>;
 pub type AlignOutcome3 = crate::common::align::AlignOutcome<UnitQuaternion<f64>, 3>;
 pub type MultiOutcome3 = crate::common::align::MultiOutcome<UnitQuaternion<f64>, 3>;
 
-pub type Aabb3 = parry3d_f64::bounding_volume::Aabb;
+/// An axis-aligned bounding box in 3D space.
+///
+/// This is one of `engeom`'s 3D geometric primitives.
+pub type Aabb3 = crate::common::aabb::Aabb<3>;
 
 impl ops::Mul<SurfacePoint3> for &Iso3 {
     type Output = SurfacePoint3;
@@ -124,9 +131,9 @@ impl SurfacePointCollection<3> for &[SurfacePoint3] {
     }
 }
 
-impl From<&SurfacePoint3> for Ray {
+impl From<&SurfacePoint3> for Ray3 {
     fn from(value: &SurfacePoint3) -> Self {
-        Ray::new(value.point, value.normal.into_inner())
+        Ray3::new(value.point, value.normal.into_inner())
     }
 }
 
@@ -190,7 +197,7 @@ mod tests {
         let sp =
             SurfacePoint3::new_normalize(Point3::new(1.0, -2.0, 3.0), Vector3::new(0.0, 0.0, -2.0));
 
-        let ray = Ray::from(&sp);
+        let ray = Ray3::from(&sp);
         assert_relative_eq!(ray.origin, Point3::new(1.0, -2.0, 3.0), epsilon = 1e-12);
         assert_relative_eq!(ray.dir, Vector3::new(0.0, 0.0, -1.0), epsilon = 1e-12);
 

@@ -3,10 +3,12 @@
 use super::Mesh3;
 use crate::common::hash::{HashMap, HashSet};
 use crate::common::points::{fill_gaps, mid_point};
+use crate::common::{FromParry, ToParry};
+use crate::geom3::Ray3;
 use crate::geom3::mesh::algorithms;
 use crate::geom3::mesh::edges::{edge_key, naive_edges, unique_edges};
 use crate::{Point3, Result, UnitVec3, Vector3};
-use parry3d_f64::query::{Ray, RayCast};
+use parry3d_f64::query::RayCast;
 use std::f64::consts::PI;
 type CEdgeTypes = (HashSet<[u32; 2]>, HashMap<[u32; 2], [u32; 2]>);
 
@@ -149,7 +151,7 @@ impl Mesh3 {
         // let mut working = KeyChainer::new();
         let mut working = Vec::new();
 
-        for (i, indices) in self.shape.indices().iter().enumerate() {
+        for (i, indices) in self.faces().iter().enumerate() {
             for (i0, i1) in [(0, 1), (1, 2), (2, 0)] {
                 let k = edge_key(&[indices[i0], indices[i1]]);
 
@@ -172,8 +174,16 @@ impl Mesh3 {
                 continue;
             }
 
-            let n0u = self.shape.triangle(corner[0]).normal();
-            let n1u = self.shape.triangle(corner[1]).normal();
+            let n0u = self
+                .shape
+                .triangle(corner[0])
+                .normal()
+                .map(UnitVec3::from_parry);
+            let n1u = self
+                .shape
+                .triangle(corner[1])
+                .normal()
+                .map(UnitVec3::from_parry);
 
             if let (Some(n0), Some(n1)) = (n0u, n1u) {
                 if n0.angle(&n1) > corner_angle {
@@ -186,8 +196,8 @@ impl Mesh3 {
                     // even where the silhouette passes between them, dropping edges out of the
                     // outline and flipping the classification as the eye moves slightly.
                     let m = mid_point(
-                        &self.shape.vertices()[key[0] as usize],
-                        &self.shape.vertices()[key[1] as usize],
+                        &self.points()[key[0] as usize],
+                        &self.points()[key[1] as usize],
                     );
                     let Some(toward_eye) = params.view.toward_eye(&m) else {
                         continue;
@@ -221,8 +231,8 @@ impl Mesh3 {
             let k0 = k[0];
             let k1 = k[1];
 
-            let p0: Point3 = self.shape.vertices()[k0 as usize] + nudge(k0);
-            let p1: Point3 = self.shape.vertices()[k1 as usize] + nudge(k1);
+            let p0: Point3 = self.points()[k0 as usize] + nudge(k0);
+            let p1: Point3 = self.points()[k1 as usize] + nudge(k1);
 
             let points = fill_gaps(&[p0, p1], params.max_edge_length);
 
@@ -243,9 +253,9 @@ impl Mesh3 {
                     continue;
                 }
 
-                let ray = Ray::new(m + toward_eye.into_inner() * params.eps, *toward_eye);
+                let ray = Ray3::new(m + toward_eye.into_inner() * params.eps, *toward_eye);
 
-                if self.shape.intersects_local_ray(&ray, limit) {
+                if self.shape.intersects_local_ray(&ray.to_parry(), limit) {
                     edges.push((*p0, *p1, 1))
                 } else {
                     edges.push((*p0, *p1, 0))
@@ -257,7 +267,7 @@ impl Mesh3 {
     }
 
     fn classified_edge_types(&self) -> CEdgeTypes {
-        let naive = naive_edges(self.shape.indices());
+        let naive = naive_edges(self.faces());
         let unique = unique_edges(&naive);
 
         let mut boundaries = HashSet::default();

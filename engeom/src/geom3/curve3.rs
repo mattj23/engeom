@@ -1,10 +1,12 @@
 use crate::common::domain_window::DomainWindowIter;
-use crate::common::points::{dist, ramer_douglas_peucker};
+use crate::common::parry_conv::{point_vec3_to_parry, points3_from_parry};
+use crate::common::points::{dist, finite_query_point, ramer_douglas_peucker};
+use crate::common::{FromParry, ToParry};
 use crate::errors::InvalidGeometry;
 use crate::geom3::{Aabb3, Iso3, Plane3, Point3, UnitVec3};
 use crate::io::{read_tc_curve3_file, write_tc_curve3_file};
 use crate::{Func1, Polynomial, Resample, Result, Smoothing, SurfacePoint3, SvdBasis3};
-use parry3d_f64::na::Unit;
+use nalgebra::Unit;
 use parry3d_f64::query::PointQueryWithLocation;
 use parry3d_f64::shape::Polyline;
 use std::path::Path;
@@ -96,21 +98,16 @@ pub struct Curve3 {
 
 impl Curve3 {
     pub fn vtx(&self, i: usize) -> Point3 {
-        self.line.vertices()[i]
+        self.vertices()[i]
     }
 
     /// Returns the axis-aligned bounding box enclosing all curve vertices.
     pub fn aabb(&self) -> Aabb3 {
-        self.line.local_aabb()
+        Aabb3::from_parry(self.line.local_aabb())
     }
 
     pub fn new_transformed_by(&self, iso: &Iso3) -> Self {
-        let points = self
-            .line
-            .vertices()
-            .iter()
-            .map(|p| iso * p)
-            .collect::<Vec<_>>();
+        let points = self.vertices().iter().map(|p| iso * p).collect::<Vec<_>>();
         Self::from_points(&points, self.tol).unwrap()
     }
 
@@ -121,8 +118,8 @@ impl Curve3 {
             return Err(Box::from(InvalidGeometry::NotEnoughPoints));
         }
 
-        let line = Polyline::new(points, None);
-        let v = line.vertices();
+        let line = Polyline::new(point_vec3_to_parry(points), None);
+        let v = points3_from_parry(line.vertices());
 
         let mut lengths = vec![0.0];
         for i in 0..v.len() - 1 {
@@ -169,7 +166,7 @@ impl Curve3 {
     }
 
     pub fn count(&self) -> usize {
-        self.line.vertices().len()
+        self.vertices().len()
     }
 
     pub fn lengths(&self) -> &[f64] {
@@ -185,7 +182,7 @@ impl Curve3 {
     }
 
     fn dir_of_vertex(&self, index: usize) -> UnitVec3 {
-        if index == self.line.vertices().len() - 1 {
+        if index == self.count() - 1 {
             self.dir_of_edge(index - 1)
         } else {
             self.dir_of_edge(index)
@@ -193,14 +190,14 @@ impl Curve3 {
     }
 
     fn at_vertex(&self, index: usize) -> CurveStation3<'_> {
-        let (i, f) = if index == self.line.vertices().len() - 1 {
+        let (i, f) = if index == self.count() - 1 {
             (index - 1, 1.0)
         } else {
             (index, 0.0)
         };
 
         CurveStation3::new(
-            self.line.vertices()[index],
+            self.vertices()[index],
             self.dir_of_vertex(index),
             i,
             f,
@@ -234,12 +231,13 @@ impl Curve3 {
     }
 
     pub fn at_closest_to_point(&self, test_point: &Point3) -> CurveStation3<'_> {
+        let test_point = &finite_query_point(test_point);
         let (prj, loc) = self
             .line
-            .project_local_point_and_get_location(test_point, false);
+            .project_local_point_and_get_location(test_point.to_parry(), false);
         let (edge_index, sp) = loc;
         CurveStation3::new(
-            prj.point,
+            Point3::from_parry(prj.point),
             self.dir_of_edge(edge_index as usize),
             edge_index as usize,
             sp.barycentric_coordinates()[1],
@@ -256,10 +254,11 @@ impl Curve3 {
     }
 
     pub fn dist_to_point(&self, test_point: &Point3) -> f64 {
+        let test_point = &finite_query_point(test_point);
         let (prj, _) = self
             .line
-            .project_local_point_and_get_location(test_point, false);
-        dist(test_point, &prj.point)
+            .project_local_point_and_get_location(test_point.to_parry(), false);
+        dist(test_point, &Point3::from_parry(prj.point))
     }
 
     pub fn tol(&self) -> f64 {
@@ -267,11 +266,11 @@ impl Curve3 {
     }
 
     pub fn vertices(&self) -> &[Point3] {
-        self.line.vertices()
+        points3_from_parry(self.line.vertices())
     }
 
     pub fn clone_points(&self) -> Vec<Point3> {
-        self.line.vertices().to_vec()
+        self.vertices().to_vec()
     }
 
     pub fn at_front(&self) -> CurveStation3<'_> {
@@ -279,7 +278,7 @@ impl Curve3 {
     }
 
     pub fn at_back(&self) -> CurveStation3<'_> {
-        self.at_vertex(self.line.vertices().len() - 1)
+        self.at_vertex(self.count() - 1)
     }
 
     pub fn iter(&self) -> Curve3Iterator<'_> {
@@ -290,7 +289,7 @@ impl Curve3 {
     }
 
     pub fn simplify(&self, tol: f64) -> Self {
-        let new_points = ramer_douglas_peucker(self.line.vertices(), tol);
+        let new_points = ramer_douglas_peucker(self.vertices(), tol);
         Self::from_points(&new_points, tol).unwrap()
     }
 
@@ -314,11 +313,11 @@ fn smooth_by_polynomial<const D: usize>(curve: &Curve3, window_size: f64) -> Res
     for window in curve.window_iter(window_size) {
         let points = window
             .iter()
-            .map(|i| curve.line.vertices()[i])
+            .map(|i| curve.vertices()[i])
             .collect::<Vec<_>>();
 
         if points.len() < 3 {
-            new_points.push(curve.line.vertices()[window.index]);
+            new_points.push(curve.vertices()[window.index]);
             continue;
         }
 
@@ -337,7 +336,7 @@ fn smooth_by_polynomial<const D: usize>(curve: &Curve3, window_size: f64) -> Res
             return Err("Failed to fit polynomial".into());
         };
 
-        let x = (svd_t * curve.line.vertices()[window.index]).x;
+        let x = (svd_t * curve.vertices()[window.index]).x;
         let y = poly.f(x);
         new_points.push(svd_t.inverse() * Point3::new(x, y, 0.0));
     }
@@ -397,7 +396,7 @@ impl<'a> Iterator for Curve3Iterator<'a> {
     type Item = CurveStation3<'a>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.index < self.curve.line.vertices().len() {
+        if self.index < self.curve.count() {
             let result = self.curve.at_vertex(self.index);
             self.index += 1;
             Some(result)

@@ -2,8 +2,8 @@
 
 use crate::{Iso3, Line3, Point3, Result, UnitVec3, Vector3};
 use consts::PI;
-use parry3d_f64::na::{Matrix3, Translation3};
-use parry3d_f64::na::{Matrix4, UnitQuaternion, try_convert};
+use nalgebra::{Matrix3, Translation3};
+use nalgebra::{Matrix4, UnitQuaternion, try_convert};
 use std::f64::consts;
 
 pub trait IsoExtensions3 {

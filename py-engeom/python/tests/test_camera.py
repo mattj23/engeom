@@ -316,10 +316,17 @@ def test_face_mask_usable_applies_only_the_criteria_it_is_given():
     assert view.face_mask_usable(max_coc_px=1.0).count_true == 2
     assert view.face_mask_usable(max_incidence=0.01).count_true == 2
 
-    # Seen from below the square is a back face
-    behind = ViewBuffer(cam, looking_down(-500.0), flat_square(1000.0))
+    # Seen from below the square is a back face, which a render of either side records and the
+    # usable mask then rejects unless backfaces are allowed
+    behind = ViewBuffer(cam, looking_down(-500.0), flat_square(1000.0), face_side="either")
     assert behind.face_mask_usable().count_true == 0
     assert behind.face_mask_usable(allow_backface=True).count_true == 2
+
+    # The default render strikes front faces only, so the same view records nothing at all and
+    # there is no back face left for the filter to reject
+    culled = ViewBuffer(cam, looking_down(-500.0), flat_square(1000.0))
+    assert culled.hit_count == 0
+    assert culled.face_mask_usable(allow_backface=True).count_true == 0
 
 
 def test_to_point_cloud_carries_points_and_normals():

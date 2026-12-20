@@ -2,12 +2,13 @@
 
 use crate::common::hash::HashMap;
 use crate::common::points::{dist, mean_point, triangle_area};
+use crate::common::{FromParry, ToParry};
 use crate::common::{IndexMask, PCoords};
 use crate::geom3::mesh::MeshData3;
 use crate::geom3::mesh::algorithms::subsets::{compact_by_masks, compute_unique_point_mask};
 use crate::geom3::mesh::nav_structure::MeshNav;
 use crate::geom3::mesh::patches::PatchFilter;
-use crate::{Mesh3, Point3, SelectOp, Selection, SurfacePoint3, UnitVec3, Vector3};
+use crate::{Mesh3, Point3, SelectOp, Selection, UnitVec3, Vector3};
 use crate::{Plane3, Result};
 use parry3d_f64::query::PointQuery;
 use std::f64::consts::PI;
@@ -133,19 +134,19 @@ impl TriangleFilter<'_> {
         let mut op_mask = IndexMask::new(self.mesh.faces().len(), false);
 
         for i in check_mask.iter_true() {
-            let face = self.mesh.shape.triangle(i as u32);
+            let face = self.mesh.face_points(i as u32);
 
             // Check if the triangle is above the plane
             if all_vertices {
-                if dist(&face.a, point) <= max_dist
-                    && dist(&face.b, point) <= max_dist
-                    && dist(&face.c, point) <= max_dist
+                if dist(&face[0], point) <= max_dist
+                    && dist(&face[1], point) <= max_dist
+                    && dist(&face[2], point) <= max_dist
                 {
                     op_mask.set(i, true);
                 }
-            } else if dist(&face.a, point) <= max_dist
-                || dist(&face.b, point) <= max_dist
-                || dist(&face.c, point) <= max_dist
+            } else if dist(&face[0], point) <= max_dist
+                || dist(&face[1], point) <= max_dist
+                || dist(&face[2], point) <= max_dist
             {
                 op_mask.set(i, true);
             }
@@ -198,19 +199,19 @@ impl TriangleFilter<'_> {
         let mut op_mask = IndexMask::new(self.mesh.faces().len(), false);
 
         for i in check_mask.iter_true() {
-            let face = self.mesh.shape.triangle(i as u32);
+            let face = self.mesh.face_points(i as u32);
 
             // Check if the triangle is above the plane
             if all_vertices {
-                if plane.point_is_positive(&face.a)
-                    && plane.point_is_positive(&face.b)
-                    && plane.point_is_positive(&face.c)
+                if plane.point_is_positive(&face[0])
+                    && plane.point_is_positive(&face[1])
+                    && plane.point_is_positive(&face[2])
                 {
                     op_mask.set(i, true);
                 }
-            } else if plane.point_is_positive(&face.a)
-                || plane.point_is_positive(&face.b)
-                || plane.point_is_positive(&face.c)
+            } else if plane.point_is_positive(&face[0])
+                || plane.point_is_positive(&face[1])
+                || plane.point_is_positive(&face[2])
             {
                 op_mask.set(i, true);
             }
@@ -242,7 +243,7 @@ impl TriangleFilter<'_> {
         let mut op_mask = IndexMask::new(self.mesh.faces().len(), false);
 
         for i in check_mask.iter_true() {
-            let n = self.mesh.shape.triangle(i as u32).normal();
+            let n = self.mesh.face_normal(i as u32);
             if let Some(nv) = n {
                 if nv.angle(normal) < angle {
                     op_mask.set(i, true);
@@ -300,16 +301,16 @@ impl TriangleFilter<'_> {
         let mut passes = IndexMask::new(self.mesh.faces().len(), false);
         for i in to_check.iter_true() {
             let tri = self.mesh.faces()[i];
-            let face = self.mesh.shape.triangle(i as u32);
+            let normal = self.mesh.face_normal(i as u32);
 
             let keep = if all_points {
-                check.near_check(tri[0], face.normal())
-                    && check.near_check(tri[1], face.normal())
-                    && check.near_check(tri[2], face.normal())
+                check.near_check(tri[0], normal)
+                    && check.near_check(tri[1], normal)
+                    && check.near_check(tri[2], normal)
             } else {
-                check.near_check(tri[0], face.normal())
-                    || check.near_check(tri[1], face.normal())
-                    || check.near_check(tri[2], face.normal())
+                check.near_check(tri[0], normal)
+                    || check.near_check(tri[1], normal)
+                    || check.near_check(tri[2], normal)
             };
 
             passes.set(i, keep);
@@ -429,8 +430,8 @@ impl TriangleFilter<'_> {
             .map(|v| {
                 other
                     .shape
-                    .project_local_point_with_max_dist(v, false, distance_tol)
-                    .map(|p| p.point)
+                    .project_local_point_with_max_dist(v.to_parry(), false, distance_tol)
+                    .map(|p| Point3::from_parry(p.point))
             })
             .collect();
 
@@ -448,19 +449,19 @@ impl TriangleFilter<'_> {
                 continue;
             };
 
-            let tri = self.mesh.tri_mesh().triangle(i as u32);
-            let area_original = tri.area();
+            let tri = self.mesh.face_points(i as u32);
+            let area_original = triangle_area(&tri[0], &tri[1], &tri[2]);
             if area_original < 1e-12 {
                 continue;
             }
 
-            let Some(face_normal) = tri.normal() else {
+            let Some(face_normal) = self.mesh.face_normal(i as u32) else {
                 continue;
             };
 
             // Check that the centroid falls on a triangle of the other mesh with a normal
             // facing the same direction
-            let centroid = mean_point(&[tri.a, tri.b, tri.c]);
+            let centroid = mean_point(&tri);
             let mp = other.surface_closest_to(&centroid);
             if mp.normal().angle(&face_normal) > PI * 0.45 {
                 continue;
@@ -487,9 +488,9 @@ impl TriangleFilter<'_> {
                 continue;
             }
 
-            if dist(&v0, &tri.a) > distance_tol
-                || dist(&v1, &tri.b) > distance_tol
-                || dist(&v2, &tri.c) > distance_tol
+            if dist(&v0, &tri[0]) > distance_tol
+                || dist(&v1, &tri[1]) > distance_tol
+                || dist(&v2, &tri[2]) > distance_tol
             {
                 continue;
             }
@@ -677,15 +678,14 @@ impl<'a> MeshNearCheck<'a> {
         } else {
             let p = self.this_mesh.points()[vertex_index as usize];
 
-            let is_ok = if let Some((prj, ri, _loc)) =
-                self.ref_mesh.project_with_max_dist(&p, self.distance_tol)
+            let is_ok = if let Some(rsp) = self
+                .ref_mesh
+                .surface_closest_within(&p, self.distance_tol)
+                .map(|mp| mp.sp)
             {
                 if self.planar_tol.is_none() && self.angle_tol.is_none() {
                     true
-                } else if let Some(rn) = self.ref_mesh.shape.triangle(ri).normal() {
-                    // We need to get the normal of the reference triangle
-                    let rsp = SurfacePoint3::new(prj.point, rn);
-
+                } else {
                     let check_planar = if let Some(planar_tol) = self.planar_tol {
                         rsp.planar_distance(&p) <= planar_tol
                     } else {
@@ -694,7 +694,7 @@ impl<'a> MeshNearCheck<'a> {
 
                     let check_angle = if let Some(angle_tol) = self.angle_tol {
                         if let Some(face_normal) = face_normal {
-                            face_normal.angle(&rn) <= angle_tol
+                            face_normal.angle(&rsp.normal) <= angle_tol
                         } else {
                             // No face normal, so we can't check the angle, assume it's bad?
                             false
@@ -704,8 +704,6 @@ impl<'a> MeshNearCheck<'a> {
                     };
 
                     check_planar && check_angle
-                } else {
-                    false
                 }
             } else {
                 false
@@ -733,8 +731,8 @@ mod tests {
         let new_mesh = selection.into_mesh()?;
         assert_eq!(new_mesh.faces().len(), 2);
 
-        for t in new_mesh.tri_mesh().triangles() {
-            let n = t.normal().unwrap();
+        for i in 0..new_mesh.face_count() as u32 {
+            let n = new_mesh.face_normal(i).unwrap();
             assert!(n.dot(&Vector3::z()) > 0.0);
         }
 

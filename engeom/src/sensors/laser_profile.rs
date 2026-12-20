@@ -7,10 +7,11 @@
 //! and the Keyence LJ series.
 
 use crate::SurfacePoint3;
+use crate::geom3::Ray3;
+use crate::geom3::mesh::FaceSide;
 use crate::na::Translation3;
 use crate::sensors::SimulatedPointSensor;
 use crate::{Iso3, Mesh3, Point3, PointCloud3, UnitVec3, Vector3};
-use parry3d_f64::query::{Ray, RayCast};
 use std::f64::consts::PI;
 
 /// How far past edge-on (as the cosine of the angle between a normal and the direction to the
@@ -131,6 +132,10 @@ pub struct LaserProfile {
     pub volume_z_max: f64,
     pub resolution: usize,
     pub angle_limit: Option<f64>,
+
+    /// Which side of a target's faces the emitted laser may strike. Defaults to
+    /// [`FaceSide::Front`]; see [`LaserProfile::with_face_side`] for when to change it.
+    pub face_side: FaceSide,
 }
 
 impl LaserProfile {
@@ -174,6 +179,9 @@ impl LaserProfile {
     ///   return a point if the angle between the surface normal at the point and the detector is
     ///   less than this limit.
     ///
+    /// The emitted laser strikes the front of a target's faces only. Use
+    /// [`LaserProfile::with_face_side`] on a target whose winding does not face the sensor.
+    ///
     /// returns: Result<LaserProfileSensor, Box<dyn Error, Global>>
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -195,7 +203,34 @@ impl LaserProfile {
             volume_z_max,
             resolution,
             angle_limit,
+            face_side: FaceSide::Front,
         }
+    }
+
+    /// Set which side of a target's faces the emitted laser may strike, returning the modified
+    /// sensor.
+    ///
+    /// The default is [`FaceSide::Front`], which is what an opaque part wants: where the laser
+    /// would reach the inside of a wall, it carries on to the surface behind instead of reporting
+    /// the wall as though it had been measured from the outside. The reported normal always
+    /// opposes the emitted ray, so without this the sensor cannot tell the two apart and a point
+    /// measured through a wall looks like any other.
+    ///
+    /// [`FaceSide::Either`] is the behavior before this option existed, and is what a target that
+    /// is a single open sheet wants: a sheet is physically visible from both sides, and its
+    /// winding is often arbitrary. [`FaceSide::Back`] is there for a target known to be wound
+    /// inside out.
+    ///
+    /// Only the emitted laser is affected. An obstruction, and the target's own occlusion of the
+    /// path back to the detector, are read from either side whatever this is set to, because
+    /// something in the way blocks the light however it is wound.
+    ///
+    /// # Arguments
+    ///
+    /// * `face_side`: which side of a face the emitted laser may strike
+    pub fn with_face_side(mut self, face_side: FaceSide) -> Self {
+        self.face_side = face_side;
+        self
     }
 
     // /// Load a point cloud from a file in the LPTF3 format using this sensor's geometry. This
@@ -295,11 +330,16 @@ impl LaserProfile {
 //     }
 // }
 //
-fn obstruction_limit(obstruction: Option<&Mesh3>, ray: &Ray, iso: &Iso3) -> f64 {
+/// How far along `ray` an obstruction stands, or `f64::MAX` when nothing does.
+///
+/// An obstruction is read from either side. Something in the way blocks the light whichever way its
+/// faces are wound, and an obstruction mesh is a stand-in for whatever is physically there rather
+/// than a surface being measured, so its winding carries no claim about which side the sensor is
+/// on.
+fn obstruction_limit(obstruction: Option<&Mesh3>, ray: &Ray3, iso: &Iso3) -> f64 {
     obstruction
         .map(|ob| {
-            ob.tri_mesh()
-                .cast_ray(iso, ray, f64::MAX, false)
+            ob.cast_ray_t(ray, f64::MAX, FaceSide::Either, Some(iso))
                 .unwrap_or(f64::MAX)
         })
         .unwrap_or(f64::MAX)
@@ -323,7 +363,7 @@ impl SimulatedPointSensor for LaserProfile {
         for i in 0..self.resolution {
             let focus = Point3::new(i as f64 * spacing - self.volume_width / 2.0, 0.0, 0.0);
             let surf_point = SurfacePoint3::new_normalize(emitter, focus - emitter);
-            let ray = Ray::from(&surf_point);
+            let ray = Ray3::from(&surf_point);
 
             // Calculate the min and max T values for the ray which correspond with the volume's
             // min and max Z values.
@@ -337,25 +377,22 @@ impl SimulatedPointSensor for LaserProfile {
             let range_limit = ob_limit.min(max_t);
 
             // Check if the emitted ray intersects with the target before the obstruction
-            if let Some(ri) =
-                target
-                    .tri_mesh()
-                    .cast_ray_and_get_normal(iso, &ray, range_limit, false)
-            {
+            if let Some(hit) = target.cast_ray(&ray, range_limit, self.face_side, Some(iso)) {
                 // Check that we're at least at the minimum range
-                if ri.time_of_impact < min_t {
+                if hit.t < min_t {
                     continue;
                 }
 
-                // Check the normal to the emitted ray
-                let n = ri.normal * -1.0;
+                // Check the normal to the emitted ray. The hit's normal opposes the ray, so
+                // negating it gives the direction the ray was travelling into the surface.
+                let n = -hit.normal.into_inner();
                 if ray.dir.angle(&n) > limit {
                     continue;
                 }
 
                 // Create the witness ray
-                let impact: Point3 = ray.point_at(ri.time_of_impact);
-                let witness = Ray::new(emitter, impact - detector);
+                let impact: Point3 = ray.point_at(hit.t);
+                let witness = Ray3::new(emitter, impact - detector);
 
                 // Check if the witness ray intersects with the obstruction
                 let ob_limit = obstruction_limit(obstruction, &witness, iso);
@@ -363,17 +400,18 @@ impl SimulatedPointSensor for LaserProfile {
                     continue;
                 }
 
-                // Check if the witness ray intersects with the target before expected
+                // Check if the witness ray intersects with the target before expected. The
+                // target occludes its own line of sight from either side: an overhang between the
+                // measured point and the detector blocks the reflection whichever way it faces.
                 if target
-                    .tri_mesh()
-                    .cast_ray(iso, &witness, 1.0 - 1e-4, false)
+                    .cast_ray_t(&witness, 1.0 - 1e-4, FaceSide::Either, Some(iso))
                     .is_some()
                 {
                     continue;
                 }
 
                 points.push(impact);
-                normals.push(UnitVec3::new_normalize(ri.normal));
+                normals.push(hit.normal);
             }
         }
 
@@ -401,7 +439,7 @@ impl SimulatedPointSensor for LaserProfile {
 ///   volume, closest to the emitter.
 ///
 /// returns: (f64, f64)
-fn min_max_t(ray: &Ray, volume_z_min: f64, volume_z_max: f64) -> (f64, f64) {
+fn min_max_t(ray: &Ray3, volume_z_min: f64, volume_z_max: f64) -> (f64, f64) {
     let to_max = ray.origin.z - volume_z_max;
     let to_min = ray.origin.z - volume_z_min;
     let scale = 1.0 / -ray.dir.z;
@@ -466,6 +504,84 @@ mod tests {
 
     fn geom() -> LaserProfileGeom {
         LaserProfileGeom::new(200.0, 80.0, 230.0)
+    }
+
+    fn profile() -> LaserProfile {
+        LaserProfile::new(200.0, 80.0, 230.0, 40.0, -20.0, 20.0, 11, None)
+    }
+
+    /// A square in the z = 0 plane spanning [-size, size], wound so its normal points toward +z
+    /// when `facing_up` and toward -z otherwise.
+    fn plate(size: f64, facing_up: bool) -> Mesh3 {
+        let points = vec![
+            Point3::new(-size, -size, 0.0),
+            Point3::new(size, -size, 0.0),
+            Point3::new(size, size, 0.0),
+            Point3::new(-size, size, 0.0),
+        ];
+        let faces = if facing_up {
+            vec![[0, 1, 2], [0, 2, 3]]
+        } else {
+            vec![[0, 2, 1], [0, 3, 2]]
+        };
+        Mesh3::new(points, faces, false)
+    }
+
+    /// The sensor measures a surface facing it, and by default does not measure one wound away
+    /// from it.
+    ///
+    /// This is what the face side is for. The hit's normal always opposes the emitted ray, so a
+    /// surface measured through its back comes back with a normal pointing at the sensor exactly
+    /// like one measured properly: nothing downstream can tell the two apart, which is why the
+    /// cast has to refuse it rather than the caller filtering it.
+    #[test]
+    fn a_plate_wound_away_from_the_sensor_is_not_measured_by_default() {
+        let sensor = profile();
+        assert_eq!(sensor.face_side, FaceSide::Front);
+        let iso = Iso3::identity();
+
+        let (facing, _) = sensor.get_points(&plate(50.0, true), None, &iso);
+        assert_eq!(facing.points().len(), 11);
+        for n in facing.point_normals().expect("normals come with the cloud") {
+            assert_relative_eq!(n.into_inner(), Vector3::z(), epsilon = 1e-9);
+        }
+
+        // Wound away, the same plate is invisible to the default sensor.
+        let (away, _) = sensor.get_points(&plate(50.0, false), None, &iso);
+        assert_eq!(away.points().len(), 0);
+
+        // Told to read either side, it measures the plate through its back and reports a normal
+        // pointing up at the sensor, which is the surface the face does not have.
+        let both_sides = profile().with_face_side(FaceSide::Either);
+        let (through, _) = both_sides.get_points(&plate(50.0, false), None, &iso);
+        assert_eq!(through.points().len(), 11);
+        for n in through
+            .point_normals()
+            .expect("normals come with the cloud")
+        {
+            assert_relative_eq!(n.into_inner(), Vector3::z(), epsilon = 1e-9);
+        }
+    }
+
+    /// An obstruction blocks the laser whichever way it is wound, since it stands for whatever is
+    /// physically in the way rather than for a surface being measured.
+    #[test]
+    fn an_obstruction_blocks_from_either_side() {
+        let sensor = profile();
+        let iso = Iso3::identity();
+        let target = plate(50.0, true);
+
+        for facing_up in [true, false] {
+            let mut blocker = plate(50.0, facing_up);
+            blocker.transform_in_place(&Iso3::translation(0.0, 0.0, 10.0));
+            let (blocked, _) = sensor.get_points(&target, Some(&blocker), &iso);
+            assert_eq!(
+                blocked.points().len(),
+                0,
+                "a blocker wound {} did not block",
+                if facing_up { "up" } else { "down" }
+            );
+        }
     }
 
     /// Directions spread evenly over the unit sphere (a Fibonacci lattice)
@@ -564,7 +680,7 @@ mod tests {
         let emitter = Point3::new(0.0, 0.0, 20.0);
         let focus = Point3::new(13.0, 0.0, 0.0);
         let surf_point = SurfacePoint3::new_normalize(emitter, focus - emitter);
-        let ray = Ray::from(&surf_point);
+        let ray = Ray3::from(&surf_point);
 
         let (min_t, max_t) = min_max_t(&ray, z_min, z_max);
 

@@ -36,7 +36,7 @@ use crate::common::consensus::{ConsensusModel, Magsac};
 use crate::geom3::{IsoExtensions3, SvdBasis3};
 use crate::{Iso3, Point3, Result, SurfacePoint3, UnitVec3, Vector3};
 use levenberg_marquardt::{LeastSquaresProblem, LevenbergMarquardt};
-use parry3d_f64::na::{Dyn, Matrix, Matrix3, Owned, U1, U6, UnitQuaternion, Vector, Vector6};
+use nalgebra::{Dyn, Matrix, Matrix3, Owned, U1, U6, UnitQuaternion, Vector, Vector6};
 use std::f64::consts::FRAC_PI_2;
 
 /// Small tolerance for degeneracy checks and non-zero direction extraction.
@@ -521,7 +521,7 @@ mod tests {
     use crate::{Point3, UnitVec3, Vector3};
     use approx::assert_relative_eq;
     use levenberg_marquardt::LeastSquaresProblem;
-    use parry3d_f64::na::Vector6;
+    use nalgebra::Vector6;
     use std::f64::consts::TAU;
 
     fn tilted() -> Cone3 {

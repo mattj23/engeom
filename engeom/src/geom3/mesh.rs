@@ -25,7 +25,13 @@ mod transverse;
 mod view;
 pub mod voxelize;
 
+use crate::common::FromParry;
+use crate::common::ToParry;
+use crate::common::parry_conv::{
+    point_vec3_from_parry, point_vec3_to_parry, points3_from_parry, points3_to_parry,
+};
 use crate::common::{IndexMask, PCoords};
+use crate::geom3::Aabb3;
 use crate::geom3::attributes3::{FaceAttrSet3, PointAttrSet3};
 use crate::na::SVector;
 use crate::{Iso3, Point2, Point3, Result, SurfacePoint3, UnitVec3, Vector3};
@@ -36,7 +42,6 @@ pub use editor::{EditReport, MeshEditor};
 pub use flat_domain::FlatDomain;
 pub use measurement::SurfaceDeviation;
 pub use nav_structure::MeshNav;
-use parry3d_f64::bounding_volume::Aabb;
 use parry3d_f64::shape::{TriMesh, TriMeshFlags};
 use parry3d_f64::transformation;
 pub use patches::{PatchFilter, PatchLabels, PatchStats};
@@ -50,6 +55,60 @@ use crate::io::{PlyWriteOpts, write_ply_mesh};
 use crate::io::{StlWriteOpts, write_stl_mesh};
 use crate::io::{read_tc_mesh_with_solidity_file, write_tc_mesh_with_solidity_file};
 use std::path::Path;
+
+/// What a ray struck on a mesh.
+///
+/// Every quantity but `face_index` is in the frame of the ray that was cast, so a mesh cast with a
+/// pose reports a normal in the same coordinates as the ray rather than in the mesh's own. The
+/// point of impact is `ray.point_at(hit.t)`, which the hit does not carry because it does not carry
+/// the ray.
+///
+/// Like [`MeshSurfPoint`], this has no link back to the mesh it came from, so `face_index` is
+/// invalid if the mesh is modified or if it is used against a different mesh.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MeshRayHit {
+    /// The parameter along the ray at which it struck the face. This is a distance only when the
+    /// ray's direction is a unit vector; otherwise it is in units of that direction's length.
+    pub t: f64,
+
+    /// The index of the face that was struck.
+    pub face_index: u32,
+
+    /// Whether the ray reached the back of the face rather than its front. A face's front is the
+    /// side its winding order points its normal out of.
+    pub backface: bool,
+
+    /// The unit normal of the side of the face that was struck, which always opposes the ray. A
+    /// front face hit reports the face's own normal; a back face hit reports it negated, so a
+    /// sensor reading this gets the surface as it sees it without having to check `backface`
+    /// first. The face's own normal is `if backface { -normal } else { normal }`.
+    pub normal: UnitVec3,
+}
+
+/// Which side of a face a ray cast may strike.
+///
+/// A face's front is the side its winding order points its normal out of. Restricting a cast to one
+/// side does not merely discard a hit on the other: the ray carries on through the face it is not
+/// allowed to strike and reports whatever lies behind it, which is what a sensor looking at a
+/// surface from the outside wants.
+///
+/// This does not decide what happens to a face with no normal, which is to say a degenerate one. No
+/// ray strikes such a face under any of these, because the triangle's own ray test rejects a zero
+/// normal before the side is ever consulted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FaceSide {
+    /// Either side, whichever is nearer. The hit's `backface` says which was reached.
+    #[default]
+    Either,
+
+    /// Only the side a face's winding points its normal out of. The ray passes through the back of
+    /// a face as though it were not there.
+    Front,
+
+    /// Only the side a face's winding points its normal away from. The ray passes through the front
+    /// of a face as though it were not there.
+    Back,
+}
 
 /// A struct that represents a point on the surface of a mesh, including the index of the face
 /// on which it lies, its barycentric coordinates, and the point/normal representation in space.
@@ -148,8 +207,8 @@ pub struct Mesh3 {
 
 impl Mesh3 {
     /// Get a reference to the AABB of the underlying mesh in the local coordinate system.
-    pub fn aabb(&self) -> Aabb {
-        self.shape.local_aabb()
+    pub fn aabb(&self) -> Aabb3 {
+        Aabb3::from_parry(self.shape.local_aabb())
     }
 
     /// Gets a reference to the underlying `TriMesh` object to provide direct access to
@@ -167,7 +226,7 @@ impl Mesh3 {
 
     /// Get a reference to the points of the mesh.
     pub fn points(&self) -> &[Point3] {
-        self.shape.vertices()
+        points3_from_parry(self.shape.vertices())
     }
 
     /// Get a reference to the face indices of the mesh.
@@ -177,12 +236,52 @@ impl Mesh3 {
 
     /// Get the number of points in the mesh.
     pub fn point_count(&self) -> usize {
-        self.shape.vertices().len()
+        self.points().len()
     }
 
     /// Get the number of faces in the mesh.
     pub fn face_count(&self) -> usize {
-        self.shape.indices().len()
+        self.faces().len()
+    }
+
+    /// Get the three vertex positions of a face, in the winding order the face names them.
+    ///
+    /// # Arguments
+    ///
+    /// * `face_index`: the index of the face to look up
+    ///
+    /// returns: `[Point3; 3]`
+    ///
+    /// # Panics
+    ///
+    /// If `face_index` is not a face of this mesh.
+    pub fn face_points(&self, face_index: u32) -> [Point3; 3] {
+        let face = self.faces()[face_index as usize];
+        let points = self.points();
+        [
+            points[face[0] as usize],
+            points[face[1] as usize],
+            points[face[2] as usize],
+        ]
+    }
+
+    /// Get the unit normal of a face, or `None` if the face is degenerate enough to have no
+    /// direction.
+    ///
+    /// # Arguments
+    ///
+    /// * `face_index`: the index of the face to look up
+    ///
+    /// returns: `Option<UnitVec3>`
+    ///
+    /// # Panics
+    ///
+    /// If `face_index` is not a face of this mesh.
+    pub fn face_normal(&self, face_index: u32) -> Option<UnitVec3> {
+        self.shape
+            .triangle(face_index)
+            .normal()
+            .map(UnitVec3::from_parry)
     }
 }
 
@@ -449,7 +548,7 @@ impl Mesh3 {
             flags |= TriMeshFlags::DELETE_DEGENERATE_TRIANGLES;
         }
 
-        let shape = TriMesh::with_flags(vertices, triangles, flags)?;
+        let shape = TriMesh::with_flags(point_vec3_to_parry(vertices), triangles, flags)?;
         Ok(Self {
             shape,
             point_attrs: PointAttrSet3::empty(),
@@ -459,7 +558,8 @@ impl Mesh3 {
     }
 
     pub fn new(vertices: Vec<Point3>, triangles: Vec<[u32; 3]>, is_solid: bool) -> Self {
-        let shape = TriMesh::new(vertices, triangles).expect("Failed to create TriMesh");
+        let shape = TriMesh::new(point_vec3_to_parry(vertices), triangles)
+            .expect("Failed to create TriMesh");
         Self {
             shape,
             point_attrs: PointAttrSet3::empty(),
@@ -668,7 +768,7 @@ impl Mesh3 {
             );
         }
 
-        let shape = TriMesh::new(points, faces)?;
+        let shape = TriMesh::new(point_vec3_to_parry(points), faces)?;
         Ok(Self {
             shape,
             point_attrs,
@@ -733,7 +833,7 @@ impl Mesh3 {
     /// Any stored point normals and `Vector` attributes are rotated with the geometry. Because
     /// those hold directions rather than positions, only the rotation component has any effect.
     pub fn transform_in_place(&mut self, transform: &Iso3) {
-        self.shape.transform_vertices(transform);
+        self.shape.transform_vertices(&transform.to_parry());
         self.point_attrs.transform_in_place(transform);
         self.face_attrs.transform_in_place(transform);
     }
@@ -773,7 +873,7 @@ impl Mesh3 {
         let new_shape = self
             .shape
             .clone()
-            .scaled(&Vector3::new(scale, scale, scale));
+            .scaled(Vector3::new(scale, scale, scale).to_parry());
 
         let mut result = Mesh3::from_trimesh(new_shape, self.is_solid);
         result.point_attrs = self.point_attrs.clone();
@@ -805,14 +905,25 @@ impl Mesh3 {
     pub fn offset_points_copy(&self, offset: f64) -> Result<Self> {
         let normals = self.compute_point_normals()?;
 
-        let updated = self
-            .points()
-            .iter()
-            .zip(normals.iter())
-            .map(|(v, n)| v + offset * n.into_inner())
-            .collect();
+        // The faces do not move, so the bounding volume hierarchy is refitted onto the displaced
+        // vertices rather than rebuilt from them. The refit keeps the tree structure chosen for the
+        // original positions, so it is cheaper to build and, for a large enough offset, looser.
+        //
+        // Measured on the engine blade sample (43586 faces, extents 70 by 46 by 127 mm), best of
+        // five interleaved runs, against the rebuild this replaced: construction 19 ms against
+        // 37 ms at every offset tried, and 64000 projections afterwards within 4% of the rebuilt
+        // tree at offsets up to 2 mm, 10% slower at 3 mm and 26% slower at 5 mm. So the refit is
+        // free below roughly 2% of the smallest extent and is paid for by the queries above it:
+        // at the 5 mm end the 18 ms saved is gone after about 21000 projections. The common case
+        // is a shell thin against the part, which is the case it is faster in.
+        let mut shape = self.shape.clone();
+        shape.update_vertices(|vertices| {
+            for (v, n) in vertices.iter_mut().zip(normals.iter()) {
+                *v += (offset * n.into_inner()).to_parry();
+            }
+        });
 
-        Ok(Self::new(updated, self.faces().to_vec(), self.is_solid))
+        Ok(Self::from_trimesh(shape, self.is_solid))
     }
 
     /// Reverse the winding order of every face, turning the surface inside out.
@@ -849,8 +960,8 @@ impl Mesh3 {
     pub fn convex_hull(&self, allow_attribute_loss: bool) -> Result<Self> {
         self.check_attribute_loss("a convex hull", allow_attribute_loss)?;
 
-        let (vertices, faces) = transformation::convex_hull(self.shape.vertices());
-        Ok(Self::new(vertices, faces, true))
+        let (vertices, faces) = transformation::convex_hull(points3_to_parry(self.points()));
+        Ok(Self::new(point_vec3_from_parry(vertices), faces, true))
     }
 
     /// Append another mesh onto the end of this one.
@@ -1249,9 +1360,9 @@ impl Mesh3 {
 mod tests {
     use super::*;
     use crate::Plane3;
+    use crate::common::SplitResult;
     use crate::tests::stanford_bun_4;
     use approx::assert_relative_eq;
-    use parry3d_f64::query::SplitResult;
     use std::f64::consts::FRAC_PI_2;
 
     /// `load_tcmesh` takes the `is_solid` flag from the caller, overriding whatever the file
@@ -2064,6 +2175,18 @@ mod tests {
         assert!(bare.split(&plane, false).is_ok());
 
         Ok(())
+    }
+
+    /// `points()` reinterprets the shape's own vertex buffer rather than copying it, which is
+    /// what keeps its several hundred call sites free. A conversion that silently became a copy
+    /// would still return the right numbers, so compare the addresses rather than the values.
+    #[test]
+    fn points_borrow_the_shapes_own_vertex_buffer() {
+        let mesh = Mesh3::create_box(1.0, 2.0, 3.0, false);
+        let ours = mesh.points().as_ptr() as usize;
+        let theirs = mesh.tri_mesh().vertices().as_ptr() as usize;
+        assert_eq!(ours, theirs, "points() copied the vertex buffer");
+        assert_eq!(mesh.points().len(), mesh.tri_mesh().vertices().len());
     }
 
     /// The 3D hull returns vertices and faces, and the winding of those faces is what decides

@@ -1,6 +1,13 @@
-//! Tools for computing a planar section through a mesh. This module does not use the built-in
-//! parry3d implementation because that implementation can become stuck in an infinite loop under
-//! certain conditions.
+//! Tools for computing a planar section through a mesh.
+//!
+//! This module does not use the built-in parry3d implementation. The original reason was that
+//! parry's chaining traversal could get stuck in an infinite loop, which is no longer true: some
+//! release between 0.25.1 and 0.31.1 added a guard that stops the walk when it reaches a vertex it
+//! has already visited. What remains is a difference in what the two produce. parry answers with a
+//! bare `Polyline`, where this module answers with the per-face record of the cut, curves chained
+//! into loops and open strands, and the [`PlanarMap`] that carries results between the world and
+//! the plane's own 2D coordinates. Those are what the rest of the library reads, so the section
+//! stays here.
 //!
 //! The work is split into two crate-visible stages so that other mesh algorithms can use the raw
 //! cut without paying for the curves: [`Mesh3::section_segments`] produces one [`TriIntr`] per
@@ -8,6 +15,8 @@
 //! connected runs. [`Mesh3::section_with_plane`] is the public composition of the two.
 
 use super::Mesh3;
+use crate::UnitVec3;
+use crate::common::FromParry;
 use crate::common::hash::{HashMap, HashSet};
 use crate::geom2::CurveGroup2;
 use crate::geom3::Aabb3;
@@ -203,7 +212,12 @@ impl Mesh3 {
 
         let mut segments = Vec::new();
         for face_i in candidate_faces(&self.shape, plane, faces) {
-            let Some(tri_n) = self.shape.triangle(face_i).normal() else {
+            let Some(tri_n) = self
+                .shape
+                .triangle(face_i)
+                .normal()
+                .map(UnitVec3::from_parry)
+            else {
                 continue;
             };
 
@@ -383,17 +397,22 @@ fn edge_intersection(a: &Point3, b: &Point3, plane: &Plane3) -> Option<Point3> {
 fn candidate_faces(shape: &TriMesh, plane: &Plane3, faces: Option<&IndexMask>) -> Vec<u32> {
     let mut candidates = Vec::new();
     shape.bvh().traverse(|node| {
-        if !aabb_plane(&node.aabb(), plane) {
+        if !aabb_plane(&Aabb3::from_parry(node.aabb()), plane) {
             return TraversalAction::Prune;
         }
 
         if let Some(index) = node.leaf_data() {
             let t = shape.triangle(index);
-            if let Some(n) = t.normal()
+            let (a, b, c) = (
+                Point3::from_parry(t.a),
+                Point3::from_parry(t.b),
+                Point3::from_parry(t.c),
+            );
+            if let Some(n) = t.normal().map(UnitVec3::from_parry)
                 && n.cross(&plane.normal).norm_squared() > 1e-10
-                && (intersects_edge(&t.a, &t.b, plane)
-                    || intersects_edge(&t.b, &t.c, plane)
-                    || intersects_edge(&t.c, &t.a, plane))
+                && (intersects_edge(&a, &b, plane)
+                    || intersects_edge(&b, &c, plane)
+                    || intersects_edge(&c, &a, plane))
             {
                 if let Some(mask) = faces {
                     if mask.get(index as usize) {

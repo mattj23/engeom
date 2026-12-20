@@ -37,9 +37,9 @@ pub use view_buffer::{PixelHit, ViewBuffer};
 
 use crate::common::PCoords;
 use crate::geom3::IsoExtensions3;
+use crate::geom3::Ray3;
 use crate::na::Vector4;
 use crate::{Aabb3, Iso3, Mesh3, Point2, Point3, Result, Vector3};
-use parry3d_f64::query::Ray;
 
 /// A physical camera: a [`Sensor`] positioned behind a [`ThinLens`] at the image distance that
 /// brings the lens's focus distance into focus.
@@ -181,8 +181,8 @@ impl Camera {
     /// * `image_point`: pixel coordinates in the image
     /// * `iso`: the camera-to-world transform
     ///
-    /// returns: Ray
-    pub fn back_project(&self, image_point: &Point2, iso: &Iso3) -> Ray {
+    /// returns: Ray3
+    pub fn back_project(&self, image_point: &Point2, iso: &Iso3) -> Ray3 {
         self.pinhole().back_project(image_point, iso)
     }
 
@@ -193,8 +193,8 @@ impl Camera {
     /// * `image_points`: pixel coordinates in the image
     /// * `iso`: the camera-to-world transform
     ///
-    /// returns: Vec<Ray>
-    pub fn back_project_many(&self, image_points: &[Point2], iso: &Iso3) -> Vec<Ray> {
+    /// returns: Vec<Ray3>
+    pub fn back_project_many(&self, image_points: &[Point2], iso: &Iso3) -> Vec<Ray3> {
         self.pinhole().back_project_many(image_points, iso)
     }
 

@@ -7,8 +7,21 @@ version = "0.5.0"
 edition = "2024"
 
 [workspace.dependencies]
-parry3d-f64 = { version = "0.25.1", features = ["serde-serialize"] }
-parry2d-f64 = { version = "0.25.1", features = ["serde-serialize"] }
+parry3d-f64 = { version = "0.31.1", features = ["serde-serialize", "bytemuck-serialize"] }
+parry2d-f64 = { version = "0.31.1", features = ["serde-serialize", "bytemuck-serialize"] }
+
+# Parry moved off nalgebra at 0.26.0, but engeom's public API did not: `Point3`, `Vector3`, `Iso3`
+# and their peers stay nalgebra types and conversion to parry's happens only in
+# `common::parry_conv`. So nalgebra is a direct dependency now rather than something reached
+# through parry. `convert-bytemuck` is what makes nalgebra's points `Pod`, which is the other half
+# of the zero-copy vertex-buffer bridge; parry's `bytemuck-serialize` supplies glam's half.
+#
+# glamx documents a `nalgebra` feature that would bridge the two, and it is unusable here: it
+# requires nalgebra ^0.35, while `levenberg-marquardt` 0.15.0 requires ^0.34, and engeom hands
+# nalgebra types straight to the solver. Two incompatible copies of nalgebra would be worse than
+# the handful of componentwise conversions in `parry_conv`.
+nalgebra = { version = "0.34", features = ["convert-bytemuck", "serde-serialize"] }
+bytemuck = "1"
 rand = "0.10.0"
 rand_distr = "0.6.0"
 rayon = "1.11.0"

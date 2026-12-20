@@ -6,7 +6,7 @@
 //! `ValueError`.
 
 use crate::bounding::Aabb2;
-use crate::common::IndexMask;
+use crate::common::{IndexMask, face_side_from_str};
 use crate::conversions::{array_to_points3, matrix_to_array, points_to_array};
 use crate::geom2::Point2;
 use crate::geom3::{Iso3, Point3, Vector3};
@@ -605,13 +605,22 @@ impl ViewBuffer {
 impl ViewBuffer {
     /// Render a view by casting a ray through the center of every pixel of the camera.
     #[new]
-    #[pyo3(signature = (camera, iso, target, obstruction = None))]
-    fn new(camera: Camera, iso: &Iso3, target: &Mesh3, obstruction: Option<&Mesh3>) -> Self {
-        Self::from_inner(engeom::sensors::camera::ViewBuffer::render(
-            camera.get_inner(),
-            iso.get_inner(),
-            target.get_inner(),
-            obstruction.map(|o| o.get_inner()),
+    #[pyo3(signature = (camera, iso, target, obstruction = None, face_side = "front"))]
+    fn new(
+        camera: Camera,
+        iso: &Iso3,
+        target: &Mesh3,
+        obstruction: Option<&Mesh3>,
+        face_side: &str,
+    ) -> PyResult<Self> {
+        Ok(Self::from_inner(
+            engeom::sensors::camera::ViewBuffer::render(
+                camera.get_inner(),
+                iso.get_inner(),
+                target.get_inner(),
+                obstruction.map(|o| o.get_inner()),
+                face_side_from_str(face_side)?,
+            ),
         ))
     }
 

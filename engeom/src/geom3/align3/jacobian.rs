@@ -20,8 +20,8 @@
 
 use super::*;
 use crate::geom3::align3::params::AlignValues3;
-use parry2d_f64::na::Dim;
-use parry3d_f64::na::{Matrix, RawStorageMut, Storage, U6};
+use nalgebra::Dim;
+use nalgebra::{Matrix, RawStorageMut, Storage, U6};
 
 /// This is a helper function to calculate the partial derivatives of the parameters for a residual
 /// distance between a test point and a surface point on a target entity.
@@ -186,7 +186,7 @@ mod tests {
     use crate::common::random_geometry::RandomGeometry3;
     use crate::geom3::{Point3, SurfacePoint3, Vector3};
     use approx::assert_relative_eq;
-    use parry3d_f64::na::{Dyn, Owned};
+    use nalgebra::{Dyn, Owned};
 
     const NUMERIC_EPSILON: f64 = 1e-8;
 

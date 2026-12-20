@@ -1,3 +1,4 @@
+use crate::common::face_side_from_str;
 use crate::geom3::Iso3;
 use crate::mesh::Mesh3;
 use crate::point_cloud::PointCloud3;
@@ -24,7 +25,8 @@ impl LaserProfile {
 #[pymethods]
 impl LaserProfile {
     #[new]
-    #[pyo3(signature = (emitter_z, detector_y, detector_z, volume_width, volume_z_min, volume_z_max, resolution, angle_limit = None))]
+    #[pyo3(signature = (emitter_z, detector_y, detector_z, volume_width, volume_z_min, volume_z_max, resolution, angle_limit = None, face_side = "front"))]
+    #[allow(clippy::too_many_arguments)]
     fn new(
         emitter_z: f64,
         detector_y: f64,
@@ -34,7 +36,8 @@ impl LaserProfile {
         volume_z_max: f64,
         resolution: usize,
         angle_limit: Option<f64>,
-    ) -> Self {
+        face_side: &str,
+    ) -> PyResult<Self> {
         let inner = engeom::sensors::LaserProfile::new(
             emitter_z,
             detector_y,
@@ -44,9 +47,10 @@ impl LaserProfile {
             volume_z_max,
             resolution,
             angle_limit,
-        );
+        )
+        .with_face_side(face_side_from_str(face_side)?);
 
-        Self { inner }
+        Ok(Self { inner })
     }
 
     fn get_points(

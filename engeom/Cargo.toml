@@ -29,6 +29,8 @@ private_tests = []
 [dependencies]
 parry3d-f64 = { workspace = true, features = ["serde-serialize"] }
 parry2d-f64 = { workspace = true, features = ["serde-serialize"] }
+nalgebra = { workspace = true }
+bytemuck = { workspace = true }
 rayon = { workspace = true }
 rand = { workspace = true }
 rand_distr = {workspace = true }
@@ -64,7 +66,7 @@ ply-rs-bw = { version = "4.0.1", optional = true }
 # Every hash container in the crate goes through `common::hash`, which names
 # `foldhash::fast::FixedState` rather than hashbrown's randomly seeded default. See that module for
 # why. The versions match the ones parry already pulls, so no second copy of either enters the tree.
-hashbrown = "0.16"
+hashbrown = "0.17"
 foldhash = "0.2"
 
 [dev-dependencies]

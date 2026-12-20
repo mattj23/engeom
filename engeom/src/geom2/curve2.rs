@@ -1,5 +1,8 @@
+use crate::common::FromParry;
+use crate::common::parry_conv::{point_vec2_to_parry, points2_from_parry, points2_to_parry};
 use crate::common::{Intersection, PCoords, dist, ramer_douglas_peucker, transform_points};
 use crate::errors::InvalidGeometry;
+use crate::geom2::Aabb2;
 use crate::geom2::hull::convex_hull_2d;
 use crate::geom2::{
     Iso2, Point2, Segment2, SurfacePoint2, UnitVec2, Vector2, intersection_param, signed_angle,
@@ -7,8 +10,7 @@ use crate::geom2::{
 use crate::io::{read_tc_curve2_file, write_tc_curve2_file};
 use crate::na::SVector;
 use crate::{Arc2, Circle2, Line2, Resample, Result, Series1};
-use parry2d_f64::bounding_volume::Aabb;
-use parry2d_f64::na::Unit;
+use nalgebra::Unit;
 use parry2d_f64::shape::{ConvexPolygon, Polyline};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -261,17 +263,17 @@ pub struct Curve2 {
 impl Curve2 {
     /// Returns a slice of all vertex positions in the curve, in order.
     pub fn points(&self) -> &[Point2] {
-        self.shape.vertices()
+        points2_from_parry(self.shape.vertices())
     }
 
     /// Clones the vertex at the given index.
     pub fn vtx(&self, i: usize) -> Point2 {
-        self.shape.vertices()[i]
+        self.points()[i]
     }
 
     /// Returns the axis-aligned bounding box enclosing all curve vertices.
-    pub fn aabb(&self) -> Aabb {
-        self.shape.local_aabb()
+    pub fn aabb(&self) -> Aabb2 {
+        Aabb2::from_parry(self.shape.local_aabb())
     }
 
     /// Builds a Curve2 from a sequence of points. The points will be de-duplicated within the
@@ -297,8 +299,8 @@ impl Curve2 {
         // Because we will not actually pass indices into the polyline creation method we can
         // trust that the edges will match the vertex indices.  There will be one less edge than
         // there is vertices, and each edge i will join vertex i with vertex i+1
-        let line = Polyline::new(pts, None);
-        let v = line.vertices();
+        let line = Polyline::new(point_vec2_to_parry(pts), None);
+        let v = points2_from_parry(line.vertices());
 
         let mut lengths: Vec<f64> = vec![0.0];
         for i in 0..v.len() - 1 {
@@ -413,7 +415,7 @@ impl Curve2 {
 
     /// Returns the number of vertices in the curve.
     pub fn count(&self) -> usize {
-        self.shape.vertices().len()
+        self.points().len()
     }
 
     /// Returns the cumulative arc lengths at each vertex. The first value is always `0.0`
@@ -434,7 +436,7 @@ impl Curve2 {
     }
 
     fn dir_of_vertex(&self, index: usize) -> UnitVec2 {
-        let v = self.shape.vertices();
+        let v = self.points();
         let is_first = index == 0;
         let is_last = index == v.len() - 1;
 
@@ -456,7 +458,7 @@ impl Curve2 {
     }
 
     fn at_vertex(&self, index: usize) -> CurveStation2<'_> {
-        let v = self.shape.vertices();
+        let v = self.points();
         let (i, f) = if index == v.len() - 1 {
             (index - 1, 1.0)
         } else {
@@ -473,7 +475,7 @@ impl Curve2 {
 
     /// Returns a `CurveStation2` positioned at the last vertex of the curve.
     pub fn at_back(&self) -> CurveStation2<'_> {
-        self.at_vertex(self.shape.vertices().len() - 1)
+        self.at_vertex(self.count() - 1)
     }
 
     /// Returns a `CurveStation2` at the given arc length along the curve.  Returns `None`
@@ -623,14 +625,21 @@ impl Curve2 {
         Curve2::from_points(&points, self.tol, false).unwrap()
     }
 
-    /// Create a convex polygon from the convex hull of the curve's vertices.
-    pub fn make_hull(&self) -> Option<ConvexPolygon> {
-        ConvexPolygon::from_convex_hull(self.shape.vertices())
+    /// The convex hull of the curve's vertices, as the hull's own points wound
+    /// counter-clockwise, or `None` if the vertices have no hull because they are all collinear.
+    ///
+    /// Every point of the result is a vertex of the curve rather than an invented one. To get the
+    /// indices of those vertices instead, use [`crate::geom2::hull::convex_hull_2d`].
+    ///
+    /// returns: `Option<Vec<Point2>>`
+    pub fn make_hull(&self) -> Option<Vec<Point2>> {
+        let hull = ConvexPolygon::from_convex_hull(points2_to_parry(self.points()))?;
+        Some(points2_from_parry(hull.points()).to_vec())
     }
 
     /// Clone the points of the curve into a new vector
     pub fn clone_points(&self) -> Vec<Point2> {
-        self.shape.vertices().to_vec()
+        self.points().to_vec()
     }
 
     /// Create a new curve which is the result of extending this curve with another curve. The
@@ -669,7 +678,7 @@ impl Curve2 {
     ///
     /// returns: Curve2
     pub fn simplify(&self, tol: f64) -> Self {
-        let new_points = ramer_douglas_peucker(self.shape.vertices(), tol);
+        let new_points = ramer_douglas_peucker(self.points(), tol);
         Curve2::from_points(&new_points, self.tol, self.is_closed).unwrap()
     }
 
@@ -717,7 +726,7 @@ impl Curve2 {
     ///
     /// ```
     pub fn new_transformed_by(&self, transform: &Iso2) -> Self {
-        let points = transform_points(self.shape.vertices(), transform);
+        let points = transform_points(self.points(), transform);
         Curve2::from_points(&points, self.tol, self.is_closed).unwrap()
     }
 
@@ -1154,8 +1163,7 @@ pub mod tests {
     #[test]
     fn make_hull_returns_the_hull_wound_counter_clockwise() {
         let curve = dented_ring();
-        let hull = curve.make_hull().unwrap();
-        let hull_points = hull.points().to_vec();
+        let hull_points = curve.make_hull().unwrap();
 
         // The dent is excluded, so the hull is smaller than the curve
         assert!(
@@ -1194,7 +1202,7 @@ pub mod tests {
         let curve = dented_ring();
 
         let by_index = convex_hull_2d(curve.points());
-        let hull_points = curve.make_hull().unwrap().points().to_vec();
+        let hull_points = curve.make_hull().unwrap();
         assert_eq!(by_index.len(), hull_points.len());
 
         // The same ring, but either may start at a different vertex of it

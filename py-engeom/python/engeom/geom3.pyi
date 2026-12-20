@@ -4806,12 +4806,22 @@ class RayBundle3:
         """
         ...
 
-    def intersect_mesh(self, mesh: Mesh3, iso: Iso3 | None = None, angle: float | None = None) -> NDArray[float]:
+    def intersect_mesh(
+            self,
+            mesh: Mesh3,
+            iso: Iso3 | None = None,
+            angle: float | None = None,
+            face_side: str = "either",
+    ) -> NDArray[float]:
         """
 
         :param angle:
         :param mesh:
         :param iso:
+        :param face_side: which side of the mesh's faces a ray may strike, one of "front", "back",
+            or "either". A ray restricted to one side passes through the faces it may not strike
+            and reports whatever lies behind them, rather than stopping there. The default
+            "either" strikes whichever face is nearest.
         :return:
         """
         ...

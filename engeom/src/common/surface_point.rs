@@ -1,6 +1,6 @@
 use crate::Result;
 use crate::common::{Line, PCoords};
-use parry3d_f64::na::{AbstractRotation, Isometry, Point, SVector, Unit};
+use nalgebra::{AbstractRotation, Isometry, Point, SVector, Unit};
 use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
@@ -247,7 +247,7 @@ mod tests {
     use super::*;
     use crate::SurfacePoint2;
     use approx::assert_relative_eq;
-    use parry3d_f64::na::{Point2, Point3, Vector2, Vector3};
+    use nalgebra::{Point2, Point3, Vector2, Vector3};
 
     fn sp2(px: f64, py: f64, nx: f64, ny: f64) -> SurfacePoint<2> {
         SurfacePoint::new_normalize(Point2::new(px, py), Vector2::new(nx, ny))

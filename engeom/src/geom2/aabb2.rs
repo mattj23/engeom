@@ -4,7 +4,10 @@ use crate::common::IntervalOps;
 use crate::{AngleInterval, Circle2, Point2, Vector2};
 use std::f64::consts::{FRAC_PI_2, PI};
 
-pub type Aabb2 = parry2d_f64::bounding_volume::Aabb;
+/// An axis-aligned bounding box in 2D space.
+///
+/// This is one of `engeom`'s 2D geometric primitives.
+pub type Aabb2 = crate::common::aabb::Aabb<2>;
 
 pub fn circle_aabb2(center: &Point2, radius: f64) -> Aabb2 {
     let half_extents = Vector2::new(radius, radius);

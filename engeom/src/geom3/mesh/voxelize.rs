@@ -43,9 +43,10 @@
 use super::{Mesh3, MeshData3};
 use crate::common::IndexMask;
 use crate::common::hash::{Entry, HashMap};
+use crate::common::{FromParry, ToParry};
+use crate::geom3::Aabb3;
 use crate::geom3::point_cloud::PointCloud3;
 use crate::{Point3, Result, SurfacePoint3, UnitVec3};
-use parry3d_f64::bounding_volume::Aabb;
 use parry3d_f64::query::PointQuery;
 use parry3d_f64::query::details::intersection_test_aabb_triangle;
 use parry3d_f64::shape::Triangle;
@@ -146,13 +147,14 @@ pub fn compute_voxel_surface_points(
 
                 // A degenerate face has no normal to report and no area to occupy, so it is not
                 // allowed to claim a cell. A cell touched by nothing else stays unoccupied.
-                let Some(normal) = tri.normal() else {
+                let Some(normal) = tri.normal().map(UnitVec3::from_parry) else {
                     continue;
                 };
 
                 rasterize_face(&tri, voxel_size, |key| {
                     let center = cell_center(key, voxel_size);
-                    let point = tri.project_local_point(&center, false).point;
+                    let point =
+                        Point3::from_parry(tri.project_local_point(center.to_parry(), false).point);
                     let candidate = CellBest {
                         d2: (point - center).norm_squared(),
                         face: face_index,
@@ -242,9 +244,9 @@ fn skip_face(face_mask: Option<&IndexMask>, face_index: usize) -> bool {
 #[inline]
 fn triangle(points: &[Point3], face: &[u32; 3]) -> Triangle {
     Triangle::new(
-        points[face[0] as usize],
-        points[face[1] as usize],
-        points[face[2] as usize],
+        points[face[0] as usize].to_parry(),
+        points[face[1] as usize].to_parry(),
+        points[face[2] as usize].to_parry(),
     )
 }
 
@@ -266,7 +268,7 @@ fn cell_center(key: [i32; 3], voxel_size: f64) -> Point3 {
 
 /// The bounds of a cell.
 #[inline]
-fn cell_aabb(key: [i32; 3], voxel_size: f64) -> Aabb {
+fn cell_aabb(key: [i32; 3], voxel_size: f64) -> Aabb3 {
     let mins = Point3::new(
         key[0] as f64 * voxel_size,
         key[1] as f64 * voxel_size,
@@ -277,7 +279,7 @@ fn cell_aabb(key: [i32; 3], voxel_size: f64) -> Aabb {
         mins.y + voxel_size,
         mins.z + voxel_size,
     );
-    Aabb::new(mins, maxs)
+    Aabb3::new(mins, maxs)
 }
 
 /// Call `emit` once for every cell of the grid which `tri` passes through.
@@ -306,7 +308,7 @@ fn rasterize_face(tri: &Triangle, voxel_size: f64, mut emit: impl FnMut([i32; 3]
         for j in lo[1]..=hi[1] {
             for k in lo[2]..=hi[2] {
                 let key = [i, j, k];
-                if intersection_test_aabb_triangle(&cell_aabb(key, voxel_size), tri) {
+                if intersection_test_aabb_triangle(&cell_aabb(key, voxel_size).to_parry(), tri) {
                     emit(key);
                 }
             }
@@ -480,13 +482,18 @@ mod tests {
 
         let got = occupied_cells(&points, &faces, voxel_size);
 
-        let tri = Triangle::new(points[0], points[1], points[2]);
+        let tri = Triangle::new(
+            points[0].to_parry(),
+            points[1].to_parry(),
+            points[2].to_parry(),
+        );
         let mut expected = Vec::new();
         for i in -3..=20 {
             for j in -3..=20 {
                 for k in -3..=20 {
                     let key = [i, j, k];
-                    if intersection_test_aabb_triangle(&cell_aabb(key, voxel_size), &tri) {
+                    if intersection_test_aabb_triangle(&cell_aabb(key, voxel_size).to_parry(), &tri)
+                    {
                         expected.push(key);
                     }
                 }

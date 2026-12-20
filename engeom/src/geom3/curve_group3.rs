@@ -5,7 +5,6 @@ use crate::common::points::dist;
 use crate::geom3::curve3::CurveStation3;
 use crate::geom3::{Aabb3, Curve3, Iso3, Point3};
 use crate::io::{read_tc_curves3_file, write_tc_curves3_file};
-use parry3d_f64::bounding_volume::BoundingVolume;
 use std::path::Path;
 
 /// A `CurveGroup3` is a collection of disjoint `Curve3` polylines treated as a single rigid

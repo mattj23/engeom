@@ -1,5 +1,5 @@
 use crate::common::SurfacePoint;
-use parry3d_f64::na::Point;
+use nalgebra::Point;
 use serde::{Deserialize, Serialize};
 use std::ops::{Deref, Index};
 

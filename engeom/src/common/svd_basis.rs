@@ -2,8 +2,8 @@ use super::points::{mean_point, mean_point_weighted};
 use crate::common::PCoords;
 use crate::geom3::{Iso3, SvdBasis3, UnitVec3};
 use crate::{Iso2, SvdBasis2};
-use parry2d_f64::na::{Matrix2, Rotation2, Translation2, UnitComplex};
-use parry3d_f64::na::{DMatrix, Matrix3, Point, SVector, Translation3, Unit, UnitQuaternion};
+use nalgebra::{DMatrix, Matrix3, Point, SVector, Translation3, Unit, UnitQuaternion};
+use nalgebra::{Matrix2, Rotation2, Translation2, UnitComplex};
 use std::f64::consts::FRAC_PI_2;
 
 /// This structure contains the results of using singular value decomposition to determine the

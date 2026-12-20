@@ -4,7 +4,7 @@ use crate::Result;
 use crate::common::kd_tree::{KdTreeSearch, PartialKdTree};
 use crate::common::surface_point::SurfacePoint;
 use crate::common::{IndexMask, PCoords};
-use parry3d_f64::na::{AbstractRotation, Isometry, Point, SVector};
+use nalgebra::{AbstractRotation, Isometry, Point, SVector};
 
 /// This is a simple helper function to help write a compact version of points that uses small
 /// fixed sized arrays. Useful in unit tests or hard coded point definitions.
@@ -27,6 +27,31 @@ use parry3d_f64::na::{AbstractRotation, Isometry, Point, SVector};
 /// assert_relative_eq!(points[0], Point2::new(1.0, 2.0));
 /// assert_relative_eq!(points[1], Point2::new(3.0, 4.0));
 /// ```
+/// Read a query point, panicking if any of its coordinates is not finite.
+///
+/// A geometric query on a `NaN` or infinite point has no meaningful answer, and the underlying
+/// geometry library answers one anyway: a projection onto whichever element it reached first,
+/// which is a plausible looking point with no relationship to the input. Panicking keeps the
+/// defect at the call site that produced the non-finite coordinate.
+///
+/// # Arguments
+///
+/// * `point`: the query point to read
+///
+/// returns: `Point<f64, D>`
+///
+/// # Panics
+///
+/// If any coordinate of `point` is `NaN` or infinite.
+pub fn finite_query_point<const D: usize>(point: &impl PCoords<D>) -> Point<f64, D> {
+    let coords = point.coords();
+    assert!(
+        coords.iter().all(|c| c.is_finite()),
+        "A geometric query needs a finite point, but was given {coords:?}"
+    );
+    Point::from(coords)
+}
+
 pub fn to_points<const D: usize>(items: &[[f64; D]]) -> Vec<Point<f64, D>> {
     items.iter().map(|arr| Point::from(*arr)).collect()
 }

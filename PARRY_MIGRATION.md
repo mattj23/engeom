@@ -280,17 +280,23 @@ through `at_length` at points chosen to stay off the vertices.
 
 ### 3. `is_solid`, which does nothing
 
-Threaded into every `project_local_point_and_get_location` call in `geom3/mesh/queries.rs` (lines
-33, 76, 130, 142, 167, 191) and never tested as a behavior. Parry documents it as controlling
+Threaded into every `project_local_point_and_get_location` call in `geom3/mesh/queries.rs` and
+never tested as a behavior. Parry documents it as controlling
 whether a point inside a closed shape projects to itself or to the surface, and it sets
 `PointProjection::is_inside`. 0.30.2 fixed "point projection on degenerate triangles reporting the
 point as inside," which is evidence this area moves.
 
 **Measured: the flag changes nothing.** On a 2x2x2 box, a point at `(0.1, -0.2, 0.3)` gives
 identical answers from `distance_closest_to` (0.7), `point_closest_to`, `face_closest_to`,
-`surface_closest_to`, `project_with_max_dist` and `project_with_tol` whether or not the mesh was
-built solid, and the projection reports `is_inside: false` either way. Parry's own
+`surface_closest_to`, `surface_closest_within` and `surface_closest_facing` whether or not the
+mesh was built solid, and the projection reported `is_inside: false` either way. Parry's own
 `contains_local_point` returns false at the center of that box.
+
+`is_inside` is no longer observable from engeom: the two bounded projections used to hand out
+parry's `PointProjection` and now return a `MeshSurfPoint`, which has no such field because the
+field is structurally always false. What the test asserts instead is that the bounded projection
+lands on the wall rather than on the point, which says the same thing. When the flag is fixed, the
+question "is this point inside" wants a query of its own rather than a field on a projection.
 
 Two independent reasons, both of which have to be fixed for the documented behavior to appear:
 
@@ -417,8 +423,8 @@ Measured on 0.25.1, with both a `NaN` and an infinite coordinate, which behave a
 | `Mesh3::point_closest_to` | panics |
 | `Mesh3::face_closest_to` | panics |
 | `Mesh3::surface_closest_to` | panics |
-| `Mesh3::project_with_max_dist` | `None` |
-| `Mesh3::project_with_tol` | `None` |
+| `Mesh3::surface_closest_within` | `None` |
+| `Mesh3::surface_closest_facing` | `None` |
 | `Curve2::dist_to_point`, `Curve2::at_closest_to_point` | panics |
 | `Curve3::dist_to_point`, `Curve3::at_closest_to_point` | panics |
 
@@ -479,8 +485,11 @@ Tests live in-module under `#[cfg(test)]`, matching the rest of the crate. Fixtu
 `engeom/src/lib.rs` (`stanford_bun_2/3/4`, `engine_blade`, `airfoil_curve`) and seeded generators
 from `engeom/src/common/random_geometry.rs`.
 
-A small number of existing tests do reach into parry, for instance `geom3/mesh/queries.rs:560,578`
-matching on `TrianglePointLocation`. They are left alone for now and revisited during the migration.
+A small number of existing tests did reach into parry, for instance the two in
+`geom3/mesh/queries.rs` matching on `TrianglePointLocation`. They were revisited during the
+migration: the two bounded projections stopped returning parry's types, so the face/edge/vertex
+distinction those tests asserted is now read off the barycentric coordinates the projection carries,
+which is engeom's own data.
 
 ## Order of work
 
@@ -531,3 +540,277 @@ Then, back on this branch:
 6. Only then the version bump, the nalgebra bridge, and the conversion shims.
 
 The branch stays on 0.25.1 through step 5, and is merged from `develop` as that moves.
+
+## What each contract did when it crossed
+
+Written after the bump to 0.31.1 landed, from what the suite actually reported. The whole set
+passed with no assertion changed: 2307 engeom lib tests and 235 doctests, the same counts as on
+0.25.1.
+
+### 1. The back face ray encoding: changed, as predicted
+
+`RayIntersection` now carries `subshape`, which for a `TriMesh` is the triangle that was struck
+from either side, and `feature` reports the triangle's own face: `Face(0)` for the front and
+`Face(1)` for the back (`ray_triangle.rs:105`, `fid = if d < 0.0 { 0 } else { 1 }`). Both call
+sites lost their face-count arithmetic. The predicted asymmetry was real: `Mesh3::cast_ray` would
+have kept returning correct indices by accident, while `view_buffer.rs` would have reported every
+hit as a front face.
+
+### 2 through 5: no change
+
+Nothing in the bounding volume traversal, the split, the barycentric reporting or the point query
+locations behaved differently. The BVH API survived intact, as the pre-planning reading found.
+
+### 6. The non-finite query point: changed, and the panic was restored
+
+The eight `#[should_panic]` tests were the only failures the bump produced. parry no longer
+unwraps, so a `NaN` or infinite query point silently projected onto whichever element the search
+reached first. `common::points::finite_query_point` now reads the point at engeom's own entry
+points (`Mesh3::distance_closest_to`, `point_closest_to`, `face_closest_to`, `surface_closest_to`,
+`Curve2::dist_to_point`, `at_closest_to_point`, and the `Curve3` pair) and panics on a non-finite
+coordinate, which keeps the old behavior. Whether a panic is the right long-term answer is a
+separate question, deliberately not taken here. The two bounded projections still return `None`.
+
+### 7. `ClosestPoints`: no change
+
+Still the same three variants, and `Disjoint` still carries no distance.
+
+## Other findings from the bump
+
+- **The 2D hull keeps its name.** `convex_hull` / `convex_hull_idx` were not renamed out from
+  under us: parry 0.31.1 re-exports `convex_hull2 as convex_hull` under `dim2`
+  (`transformation/mod.rs:6`), so `geom3/align3/mesh.rs` needed no change. The planned rename was
+  unnecessary.
+- **`intersection_test` returns a struct.** It answers `ShapeIntersection { intersecting,
+  subshape1, subshape2 }` rather than a bare `bool`. `geom3/mesh/collisions.rs` reads
+  `.intersecting` and behaves as before; the two sub-shape ids are new information nothing uses
+  yet.
+- **The degeneracy threshold for a face normal moved.** `Triangle::normal()` is now
+  `scaled_normal().try_normalize()`, where it used to compare the scaled normal's norm against
+  `DEFAULT_EPSILON`. glam's `try_normalize` rejects only a zero or non-finite length, so parry now
+  accepts normals for triangles it used to reject. Nothing in the suite noticed, because the
+  degenerate fixtures are degenerate to the bit. Note that `engeom` separately has
+  `compute_face_normal`, whose test is scale-invariant on the sine rather than absolute on the
+  norm; the two now disagree in a narrow band. `Mesh3::face_normal` deliberately still delegates to
+  parry so that this bump changed no behavior, but which of the two the crate should use is an open
+  question.
+- **The conversions hid the type change, as intended.** Once the shim had real bodies, the files
+  that still failed to compile were the ones the shim had not been routed through, which is a
+  direct measure of what increment 2 missed: the `Triangle` accessors in `mesh/filtering.rs`,
+  `mesh/sampling.rs` and `mesh/transverse.rs`, which read `tri.a/b/c` and `tri.normal()` and
+  type-checked on 0.25.1 because those were nalgebra types. They now go through two new `Mesh3`
+  accessors, `face_points` and `face_normal`, which is where they belonged anyway.
+- **parry no longer takes query points by reference.** `project_local_point*`,
+  `contains_local_point`, `cast_ray`, `scaled` and `local_split` take the glam vector by value, so
+  about a dozen call sites lost an `&`. Mechanical, and the compiler finds all of them.
+- **`Curve2::make_hull` is the last parry type in the public API.** It still returns a parry
+  `ConvexPolygon`, so `py-engeom/src/geom2.rs` and two tests in `geom2/curve2.rs` convert its
+  points back through the shim. It wants the same treatment the bounded projections got.
+- **Duplicate dependencies.** One nalgebra of ours (0.34.1), but `imageproc 0.25` pulls 0.32.6,
+  which predates this work. One bytemuck. Two hashbrowns: ours and parry's are both 0.17.2, but
+  parry's own `spade 2.15.1` pulls 0.16.1, which we cannot pin away. Three simbas, none of whose
+  types cross the boundary.
+
+## What increment 4 took back
+
+py-engeom was the stated target, but it was not the only consumer reaching past engeom into parry
+for a ray cast: `sensors/laser_profile.rs` and `sensors/camera/view_buffer.rs` did the same at five
+production sites between them, wanting some mixture of a pose, a normal, which side was struck, and
+a bare "is anything in the way" test. `Mesh3::cast_ray` offered only the last of those, locally, as
+a `(f64, u32)` tuple.
+
+`Mesh3` now answers a ray with a `MeshRayHit` carrying `t`, `face_index`, `backface` and `normal`,
+the same way a projection answers with a `MeshSurfPoint`. Three methods share it: `cast_ray`,
+`cast_ray_t` for the cheaper traversal that computes no normal, and the parallel `cast_rays`. All
+three take a `Ray3` rather than an origin and a unit direction, because `laser_profile`'s witness
+ray uses the direction's length as its scale (anything struck before `t = 1` is between the two
+points), which a unit direction cannot express. All three take `Option<&Iso3>`, matching
+`surface_closest_facing`.
+
+The normal follows parry's convention, which every one of the five callers already wanted: it is
+the normal of the side that was struck, so it opposes the ray, and a back face hit reports the
+face's own normal negated.
+
+`Curve2::make_hull` returns `Option<Vec<Point2>>`, the hull's own points wound counter-clockwise.
+Nothing used the `ConvexPolygon` it used to return beyond `points()`.
+
+Together these leave **no parry reference anywhere in `py-engeom`**, which no longer depends on
+either parry crate, and none in `engeom/src/sensors`.
+
+Two things the increment exposed rather than fixed:
+
+- **`cast_ray_from_inside_reports_the_back_face` could not see a back face.** The old signature
+  reported only a distance and a face index, so the test that named the back face had to settle for
+  checking that the face was one of the box's `+x` pair. It now asserts `backface` and the
+  direction of the reported normal, which is the first direct coverage contract 1 has on the mesh
+  side.
+- **`Mesh3::tri_mesh()` has no consumers outside the crate.** The plan called it the migration's one
+  real public API break, since it now hands out a glam-based `TriMesh`. It could instead become
+  `pub(crate)`, trading a silent type change for an explicit removal. That is a deliberate public
+  API decision and is left open.
+
+## The benchmark comparison, and why it did not answer the question
+
+glam is SIMD-oriented where the conversion shim is componentwise, so the plan called for measuring
+`kd_tree`, `view_buffer` and `mesh_decimate` across the bump rather than assuming the boundary cost
+was free. The run does not support a conclusion finer than "no large regression."
+
+`kd_tree` is the control, though not by design: its source and its benchmark are byte-identical
+either side of the bump, and nothing in its path converts anything. It therefore cannot have
+changed. It reported swings from 28% faster to 37% slower across its fourteen groups, which sets
+the noise floor for this machine at roughly that, and invalidates any reading inside that band.
+Two unrelated processes were using three cores for the whole run.
+
+What can be said: no benchmark regressed consistently. `view_buffer`, the ray-cast hot path the
+backface rework sits in, reported no change on both of its groups. `mesh_decimate` reported no
+change or small improvements on all seven, including an 12% improvement on `half_edge_round_trip`
+that is as likely to be noise as anything else.
+
+Getting a real number needs a quiet machine and interleaved before-and-after runs rather than two
+passes separated in time. Worth doing before anyone claims the shim is free; not worth blocking the
+migration on.
+
+## What else 0.31 is carrying: a survey of the parts engeom does not use
+
+Taken after increment 4, against the unpacked 0.31.1 sources in both dimensions rather than the
+changelog, and asking one question: now that the version is current, which parts of `engeom` could
+parry do instead? For reference, what the crate imports today is a narrow slice. `TriMesh`,
+`Polyline`, `ConvexPolygon`, `Triangle`, the point and ray query traits, `intersection_test`,
+`closest_points`, `SplitResult`, `convex_hull` and the `Bvh` traversal, and nothing else.
+
+### Six things parry could replace, worst value last
+
+**`query::distance` for `Curve2::distance_to_other`** (`geom2/curve2/queries.rs:140`). That call
+goes through `closest_points` with a margin of `f64::MAX` and matches three arms, answering
+`f64::MAX` on `Disjoint`. 0.31 has `query::distance`, which answers
+`ShapeDistance { distance, subshape1, subshape2 }`: one number, no sentinel, and the two segments
+the distance was measured between. This dissolves contract 7 and the `f64::MAX` arm instead of
+deciding them, which makes it the cheapest thing on the increment 5 list.
+
+**`RayCullingMode` for the camera's backface handling** (`sensors/camera/view_buffer.rs:435`). New
+in 0.31: `TriMesh::cast_ray_with_culling(pose, ray, max_t, IgnoreBackfaces | IgnoreFrontfaces)`,
+which skips the unwanted side inside the BVH traversal rather than filtering the result afterward.
+`ViewBuffer::face_mask_usable(.., allow_backface: false)` records whatever the nearest hit was and
+then drops the pixel if it was a back face, so a front face standing behind it is never seen.
+Culling would return that front face instead. That is a change in what the query means rather than
+an optimization, so it is a decision and not a cleanup, but it is the first release in which parry
+has offered the choice at all. `sensors/laser_profile.rs` is in the same position.
+
+**2D containment, where engeom has none.** Nothing in the crate answers whether a point is inside a
+closed `Curve2`: `CurvePartitioner2::is_pos` is implemented for `Aabb2`, `Line2` and `Circle2` only.
+0.31 offers three paths. `PolylineFlags::ORIENTED` plus `contains_local_point` is pseudo-normal
+based and runs through the BVH, needing closed and consistently oriented input.
+`project_local_point_assuming_solid_interior_ccw` assumes a counter-clockwise closed loop, which
+`Curve2::from_points_ccw` already arranges. `utils::point_in_poly2d` is a linear crossing test with
+no preconditions at all. `Curve2` already owns a `Polyline`, so the first path is a change to its
+constructor. The recommendation, when increment 5 reaches this: the `ORIENTED` flag, with
+`point_in_poly2d` as the fallback for a curve that fails its preconditions.
+
+**`ShapeIntersection`'s subshapes for `MeshCollisionSet`** (`geom3/mesh/collisions.rs`). The bump
+already forced reading `.intersecting` off that struct. It also carries `subshape1` and
+`subshape2`, so a collision could report the two triangles that touched rather than only the pair
+of mesh ids. Separately, `Bvh::from_leaves` is now usable as a standalone broad phase over the
+all-pairs loop in `check_all`, and 0.31 added BVH-against-BVH traversal for pair finding. The sets
+this type is built for are small, so that second part wants a measurement before it wants code.
+
+**`TriMesh::update_vertices` for `Mesh3::offset_points_copy`** (`geom3/mesh.rs:880`). That method
+goes through `Mesh3::new`, which copies the face buffer and rebuilds the BVH for an operation that
+only moves vertices. `update_vertices` refits the tree in place and recomputes the pseudo-normals.
+`transform_in_place` already takes the equivalent path through `transform_vertices`, so this is the
+one vertex-moving method on `Mesh3` that does not.
+
+**The reason `section.rs` exists is now stale.** Its module doc says it avoids parry's own
+implementation "because that implementation can become stuck in an infinite loop under certain
+conditions." Diffed against 0.25.1, the loop in `intersection_with_local_plane` gained an explicit
+guard that breaks the walk when it reaches an already-visited index. `section.rs` should stay: it
+produces a per-face `TriIntr` record, chained `CurveGroup3` output and a `PlanarMap`, where parry
+answers with a bare `Polyline`. But the justification in the doc is no longer true and should be
+rewritten as the capability argument it actually is.
+
+### Capabilities parry has that engeom lacks
+
+These displace nothing. They are recorded because the survey is also an inventory of what the
+dependency is now carrying for free.
+
+- **`MassProperties::from_trimesh`**: volume, center of mass and inertia tensor. The crate computes
+  no mesh volume at all today; the only `volume()` methods are the analytic ones on `Cone3` and
+  `Cylinder3`.
+- **`intersect_meshes`**: mesh booleans, requiring `ORIENTED | HALF_EDGE_TOPOLOGY` and
+  non-self-intersecting input. Note that `half_edge3/difference.rs` is a brute-force, test-only
+  difference *metric* and not an operation, so nothing there is displaced either.
+- **`polygons_intersection`**: boolean intersection of non-convex 2D polygons, reporting a
+  `PolylinePointLocation` per vertex. The crate has no 2D boolean machinery.
+- **`volume_mesh` and `MeshEnclosure`**: tetrahedral fill of a closed boundary, plus a `Crust` mode
+  that covers the surface of an open and unoriented mesh. Simulation-facing, but `Crust` is a
+  notable way to give an open scan mesh a defined interior.
+- **`transformation::voxelization` with `FillMode::FloodFill { detect_cavities }`, and the `Voxels`
+  shape** with its own point and ray queries. Worth holding on to for contract 3: a voxel fill can
+  answer inside and outside for an open mesh, which pseudo-normals cannot.
+- **`HeightField2/3`**: point and ray queries straight against a grid, with O(1) cell lookup instead
+  of a BVH descent. `ScalarRaster::build_depth_mesh` is an export path with no internal consumers,
+  so this only matters if querying a raster directly becomes a use case.
+- Present and unused: `cast_shapes` (shape sweeps), `hertel_mehlhorn` 2D convex decomposition,
+  `vhacd`, `TriMeshConnectedComponents`, and `TriMeshFlags::FIX_INTERNAL_EDGES_TWO_SIDED`.
+
+One caveat covering `intersect_meshes` and `volume_mesh`: both sit behind parry's `spade` feature
+and use hash containers internally. Stages A and B were spent making this crate's own iteration
+deterministic, so whether these are deterministic is a question to settle before anything in the
+library depends on them.
+
+### Where engeom's own implementation stays, and why
+
+Each of these looked like duplication and is not. Recorded so the next survey does not re-derive it.
+
+- **`utils::obb`** is a PCA plus an extent sweep, and documents itself as not the smallest enclosing
+  box. `SvdBasis` already provides the PCA part, with weights, rank and a tolerance.
+- **`point_cloud_bounding_sphere`** is the centroid plus the maximum radius from it.
+  `common/min_ball.rs` is exact Welzl with a final pass that guarantees containment. Taking parry's
+  would be a regression against the accuracy-first priority order in `CLAUDE.md`.
+- **The `TriMeshFlags` cleanup flags** (`MERGE_DUPLICATE_VERTICES`, `DELETE_DEGENERATE_TRIANGLES`,
+  `DELETE_BAD_TOPOLOGY_TRIANGLES`) delete silently. `half_edge3/repair.rs` runs six ordered passes
+  and records every change into a `RepairReport`, on the stated grounds that a metrology library
+  which quietly deletes measured faces is worse than one which refuses to load them. The two are
+  not interchangeable.
+- **`TriMeshConnectedComponents`** has no mask, no per-patch statistics and no boundary loops,
+  against `MeshNav` plus `PatchLabels`.
+- **`Triangle::barycentric_coordinates`** is 3D only and returns an `Option`, against the
+  dimension-generic family in `common/barycentric.rs`.
+- **`utils::{median, center, cov}` and `SymmetricEigen2/3`**: nalgebra supplies all of these
+  directly now that it is a direct dependency.
+- **`Bvh` against `common/kd_tree.rs`**: parry's tree is over AABBs and kiddo's is over points.
+  Different problem.
+
+### What this adds to increment 5
+
+Three items are small and self-contained: `query::distance`, the `section.rs` doc correction, and
+the `offset_points_copy` refit. 2D containment is increment 5 as already planned, now with a
+recommended path through it. Ray culling is the only item that changes what a query means, so it
+wants a decision before it wants code.
+
+### What became of the survey's six
+
+The three small ones landed together: `query::distance`, the `section.rs` correction, and the
+`offset_points_copy` refit, with the measurement behind the refit in its comment.
+
+Ray culling landed next, as an option rather than a behavior. `FaceSide::{Either, Front, Back}`
+is a parameter on `Mesh3::cast_ray`, `cast_ray_t` and `cast_rays`; `LaserProfile` carries one as a
+field defaulting to `Front`, and `ViewBuffer::render` and `render_scene` take one, which the Python
+binding defaults to `"front"`. The reason it is an option is that culling helps in one case and
+hurts in the other: where the nearest hit is a back face, either the sensor sits inside a closed
+solid, in which case reporting the inner wall is wrong, or the target is a single open sheet seen
+from behind, in which case reporting it is right, because a thin sheet is visible from both sides.
+
+Two things the work turned up. The laser profile's `angle_limit` could not have caught a back face:
+the hit's normal always opposes the emitted ray, so the angle it tests is below a right angle
+whatever side was struck, and a surface measured through its back arrived looking like any other.
+And a degenerate face is struck by no ray under any side, because the triangle's own ray test
+rejects a zero normal before culling is consulted; the first draft of the `FaceSide` doc claimed
+otherwise and was corrected against parry's source.
+
+Culling is also not a cost. A third arm in the `view_buffer` benchmark renders the same scene front
+faces only, in the same run as the two-sided arm: 13.9 ms against 14.6 ms on a closed mesh, because
+the sign of a cross product's dot with the ray rejects a back-facing triangle before the full
+triangle test runs.
+
+Still open: 2D containment, which is increment 5 as planned, and `ShapeIntersection`'s subshapes
+for `MeshCollisionSet`.

@@ -1,6 +1,7 @@
 //! This module contains tools for computing hulls (convex and otherwise) around sets of 2d points
 //!
 
+use crate::common::parry_conv::points2_to_parry;
 use crate::common::points::dist;
 use crate::geom2::{Arc2, Circle2, Iso2, Point2, Vector2, directed_angle, signed_angle};
 
@@ -24,7 +25,7 @@ use std::f64::consts::{FRAC_PI_2, PI};
 ///
 /// returns: Vec<usize, Global>
 pub fn convex_hull_2d(points: &[Point2]) -> Vec<usize> {
-    convex_hull_idx(points)
+    convex_hull_idx(points2_to_parry(points))
 }
 
 /// Finds the two points of a convex hull which are farthest apart, by testing every pair.
