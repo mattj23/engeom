@@ -697,7 +697,7 @@ mod tests {
     use crate::common::arc_segments_for_tol;
     use crate::common::random_geometry::RandomGeometry3;
     use crate::geom2::{BoundaryData2, BoundaryEditor};
-    use crate::geom3::{ExtrudedBoundary3, RevolvedBoundary3};
+    use crate::geom3::{ExtrudedProfile3, RevolvedProfile3};
     use crate::{Iso3, Vector3};
     use std::f64::consts::TAU;
 
@@ -848,7 +848,7 @@ mod tests {
             cursor.add_seg_xy(x, y);
         }
         let b = data.try_to_boundary().unwrap();
-        ExtrudedBoundary3::new(b, Iso3::identity(), length)
+        ExtrudedProfile3::new(b, Iso3::identity(), length)
             .to_mesh(1e-3)
             .unwrap()
     }
@@ -864,7 +864,7 @@ mod tests {
             cursor.add_seg_xy(x, y);
         }
         let b = data.try_to_boundary().unwrap();
-        RevolvedBoundary3::new(b, Iso3::identity(), TAU)
+        RevolvedProfile3::new(b, Iso3::identity(), TAU)
             .to_mesh(tol)
             .unwrap()
     }

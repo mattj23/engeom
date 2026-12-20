@@ -1,10 +1,10 @@
 //! This module contains the trait and match type used to describe a 2D alignment target: a
-//! stationary entity (such as a [`Polyline2`] or [`Boundary2`]) that a moving set of points can be
+//! stationary entity (such as a [`Polyline2`] or [`CompositeCurve2`]) that a moving set of points can be
 //! aligned to by repeatedly projecting each point onto its closest position on the target.
 
 use crate::UnitVec2;
 use crate::common::{PCoords, SPCoords};
-use crate::geom2::{Boundary2, CurveGroup2, CurveStation2, Point2, Polyline2, Vector2};
+use crate::geom2::{CompositeCurve2, CurveGroup2, CurveStation2, Point2, Polyline2, Vector2};
 use crate::na::{SVector, Unit};
 
 /// The result of projecting a single point onto a [`SurfaceTarget2`], used as the correspondence
@@ -103,8 +103,8 @@ impl Default for AlignSurfMatch2 {
 ///
 /// A target derived from measured rather than nominal geometry should populate
 /// [`AlignSurfMatch2::sigma`] via [`AlignSurfMatch2::with_sigma`], interpolating its own
-/// uncertainty to the match position. None of `Polyline2`, `CurveGroup2`, or `Boundary2` does so
-/// today: curves are bare polylines with no attributes to draw from, and a `Boundary2` is
+/// uncertainty to the match position. None of `Polyline2`, `CurveGroup2`, or `CompositeCurve2` does so
+/// today: curves are bare polylines with no attributes to draw from, and a `CompositeCurve2` is
 /// analytic geometry for which measurement uncertainty isn't meaningful.
 pub trait SurfaceTarget2: Sync + Send {
     fn find_align_match(&self, p: &Point2) -> AlignSurfMatch2;
@@ -146,7 +146,7 @@ pub(crate) fn is_curve_endpoint(station: &CurveStation2, curve: &Polyline2) -> b
         || (station.index() == last_edge && station.fraction() == 1.0)
 }
 
-impl SurfaceTarget2 for Boundary2 {
+impl SurfaceTarget2 for CompositeCurve2 {
     fn find_align_match(&self, p: &Point2) -> AlignSurfMatch2 {
         let (_, m) = self.at_closest_to_point(p);
 
@@ -211,7 +211,7 @@ mod tests {
         assert!(m.is_on);
     }
 
-    fn ccw_square_boundary(closed: bool) -> Boundary2 {
+    fn ccw_square_boundary(closed: bool) -> CompositeCurve2 {
         let mut data = if closed {
             BoundaryData2::new_closed()
         } else {

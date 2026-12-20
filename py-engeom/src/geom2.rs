@@ -1,6 +1,6 @@
-use crate::boundary2::Manifold1Pos2;
 use crate::bounding::Aabb2;
 use crate::common::{AngleInterval, Resample, angle_dir_from_str, angle_dir_to_str};
+use crate::composite_curve2::Manifold1Pos2;
 use crate::conversions::{
     array_to_points2, array_to_vectors2, dvec_from_array, dvec_to_array, points_to_array,
     vectors_to_array,

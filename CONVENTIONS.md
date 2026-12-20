@@ -181,7 +181,7 @@ That first check only compares names appearing on two or more types, which is ho
 
 | Kept a method | Why |
 |---|---|
-| `Polyline2/3.at_front`, `at_back`, `Boundary2.at_start`, `at_end` | the rest of the `at_` family takes arguments, and splitting it would read worse than either extreme |
+| `Polyline2/3.at_front`, `at_back`, `CompositeCurve2.at_start`, `at_end` | the rest of the `at_` family takes arguments, and splitting it would read worse than either extreme |
 | `CubicSpline2/3.arc_length` | Gauss-Legendre quadrature, not a stored value |
 | `Iso2.flipped`, `Iso3.flipped_around_*`, `Circle3/Plane3.normal_reversed` | bare past-participles returning a modified copy |
 | `Iso2/3.inverse` | a derived transform rather than state, and the two dimensions agree |

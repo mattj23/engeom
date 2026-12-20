@@ -148,10 +148,10 @@ impl BoundaryData2 {
         self.inner.len()
     }
 
-    fn to_boundary(&self) -> PyResult<Boundary2> {
+    fn to_boundary(&self) -> PyResult<CompositeCurve2> {
         self.inner
             .try_to_boundary()
-            .map(Boundary2::from_inner)
+            .map(CompositeCurve2::from_inner)
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
@@ -169,22 +169,22 @@ impl BoundaryData2 {
 }
 
 // ================================================================================================
-// Boundary2
+// CompositeCurve2
 // ================================================================================================
 
 #[pyclass(module = "engeom.geom2")]
-pub struct Boundary2 {
-    inner: engeom::geom2::Boundary2,
+pub struct CompositeCurve2 {
+    inner: engeom::geom2::CompositeCurve2,
 }
 
-impl Boundary2 {
-    pub fn from_inner(inner: engeom::geom2::Boundary2) -> Self {
+impl CompositeCurve2 {
+    pub fn from_inner(inner: engeom::geom2::CompositeCurve2) -> Self {
         Self { inner }
     }
 }
 
 #[pymethods]
-impl Boundary2 {
+impl CompositeCurve2 {
     #[getter]
     fn is_closed(&self) -> bool {
         self.inner.is_closed()
@@ -259,7 +259,7 @@ impl Boundary2 {
 
     fn __repr__(&self) -> String {
         format!(
-            "<Boundary2 l={} ({})>",
+            "<CompositeCurve2 l={} ({})>",
             self.inner.length(),
             if self.inner.is_closed() {
                 "closed"

@@ -17,8 +17,8 @@ from matplotlib.patches import Arc, Circle, Polygon, Rectangle
 from matplotlib.text import Annotation
 
 from engeom.airfoil2 import AfGeometry
-from engeom.geom2 import Polyline2, Circle2, Aabb2, Line2, Point2, Vector2, SurfacePoint2, Arc2, Segment2, Boundary2, \
-    CubicSpline2
+from engeom.geom2 import Polyline2, Circle2, Aabb2, Line2, Point2, Vector2, SurfacePoint2, Arc2, \
+    Segment2, CompositeCurve2, CubicSpline2
 from engeom.geom3 import Iso3
 from engeom.metrology import Distance2
 
@@ -290,7 +290,7 @@ class AxesHelper:
             self.ax.dataLim.set(saved_bounds)
             self.ax.ignore_existing_data_limits = saved_ignore
 
-    def draw_boundary(self, *boundaries: Boundary2, tol: float | None = None,
+    def draw_boundary(self, *boundaries: CompositeCurve2, tol: float | None = None,
                       color: str | None = None, linewidth: float | None = None,
                       linestyle: str | None = None, alpha: float | None = None,
                       label: str | None = None, **kwargs) -> list[Line2D]:
@@ -325,7 +325,7 @@ class AxesHelper:
             lines.append(self.ax.plot(points[:, 0], points[:, 1], **kwargs)[0])
         return lines
 
-    def draw_normals(self, *sources: Polyline2 | Boundary2, count: int, length: float,
+    def draw_normals(self, *sources: Polyline2 | CompositeCurve2, count: int, length: float,
                      color: str | None = None, linewidth: float = 1.0, **kwargs) -> list[Annotation]:
         """
         Draw surface normals sampled at even arc-length intervals along one or more curves or
@@ -334,8 +334,9 @@ class AxesHelper:
         This is mainly a debugging aid for confirming that a winding direction matches your
         intention, since the normal direction in 2D is derived from it.
 
-        `Polyline2` and `Boundary2` are both accepted, because both are arc-length parameterized and
-        both report a surface point with a normal at a given length, which is all this needs.
+        `Polyline2` and `CompositeCurve2` are both accepted, because both are arc-length
+        parameterized and both report a surface point with a normal at a given length, which is all
+        this needs.
 
         :param sources: the curves or boundaries to draw normals along.
         :param count: how many normals to draw along each source. Samples are evenly spaced by arc
@@ -345,7 +346,7 @@ class AxesHelper:
         :param linewidth: the width of the arrows.
         :param kwargs: additional keyword arguments to pass to `draw_arrow`.
         :return: one Annotation per normal drawn, across every source, in order.
-        :raises TypeError: if a source is neither a `Polyline2` nor a `Boundary2`.
+        :raises TypeError: if a source is neither a `Polyline2` nor a `CompositeCurve2`.
         """
         if color is not None:
             kwargs["color"] = color
@@ -353,9 +354,9 @@ class AxesHelper:
 
         arrows = []
         for source in sources:
-            if not isinstance(source, (Polyline2, Boundary2)):
+            if not isinstance(source, (Polyline2, CompositeCurve2)):
                 raise TypeError(
-                    f"expected a Polyline2 or Boundary2, got {type(source).__name__}"
+                    f"expected a Polyline2 or CompositeCurve2, got {type(source).__name__}"
                 )
             for t in numpy.linspace(0, source.length, count):
                 station = source.at_length(t)

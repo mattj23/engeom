@@ -581,8 +581,8 @@ def test_draw_normals_adds_one_arrow_per_sample():
 @pytest.mark.parametrize("source", [sample_curve(), sample_boundary()])
 def test_draw_normals_accepts_both_curves_and_boundaries(source):
     """
-    `Polyline2` and `Boundary2` are unrelated types, but both are arc-length parameterized and both
-    report a surface point with a normal, which is the entire contract this method needs.
+    `Polyline2` and `CompositeCurve2` are unrelated types, but both are arc-length parameterized
+    and both report a surface point with a normal, which is the entire contract this method needs.
     """
     helper = new_helper()
     arrows = helper.draw_normals(source, count=4, length=0.1)
@@ -612,7 +612,7 @@ def test_draw_normals_points_along_the_surface_normal():
 @pytest.mark.parametrize("bad", ["not geometry", Point2(0.0, 0.0), Circle2(0.0, 0.0, 1.0)])
 def test_draw_normals_rejects_a_source_that_is_neither(bad):
     helper = new_helper()
-    with pytest.raises(TypeError, match="Polyline2 or Boundary2"):
+    with pytest.raises(TypeError, match="Polyline2 or CompositeCurve2"):
         helper.draw_normals(bad, count=3, length=0.1)
 
 

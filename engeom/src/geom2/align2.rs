@@ -10,7 +10,7 @@
 //!   is what gives the caller control over the center of rotation, the directions the translation
 //!   parameters act along, and which degrees of freedom ([`Dof3`]) are free to move at all.
 //! - [`SurfaceTarget2`] is the stationary entity being aligned to. It is implemented for
-//!   `Polyline2`, `Boundary2`, `CurveGroup2`, and (as [`CloudTarget2`]) unordered measured points,
+//!   `Polyline2`, `CompositeCurve2`, `CurveGroup2`, and (as [`CloudTarget2`]) unordered measured points,
 //!   and reports an [`AlignSurfMatch2`] for any query point: the closest position, its normal,
 //!   whether the projection actually landed on the target's interior, and optionally the
 //!   target's own measurement uncertainty there.

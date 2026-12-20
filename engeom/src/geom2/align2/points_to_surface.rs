@@ -48,7 +48,7 @@ const RESIDUAL_DOF: usize = 2;
 ///
 /// * `points`: the 2D points to be aligned, in their own local coordinate system
 /// * `target`: an entity that implements the [`SurfaceTarget2`] trait, such as a `Polyline2` or a
-///   `Boundary2`, which will be the stationary target of the points.
+///   `CompositeCurve2`, which will be the stationary target of the points.
 /// * `params`: the alignment parameters, see [`AlignParams2`] for details
 /// * `opts`: options controlling weighting and filtering, see [`AlignOptions2`]
 ///
@@ -441,7 +441,7 @@ mod tests {
     use super::*;
     use crate::common::points::{mean_point, transform_points};
     use crate::geom2::align2::{AlignStorage2, Dof3};
-    use crate::geom2::{Boundary2, BoundaryData2, BoundaryEditor};
+    use crate::geom2::{BoundaryData2, BoundaryEditor, CompositeCurve2};
     use crate::{Iso2, Polyline2};
     use approx::assert_relative_eq;
     use std::f64::consts::PI;
@@ -474,9 +474,9 @@ mod tests {
     }
 
     /// A closed CCW "stadium" boundary: two horizontal segments joined by semicircular arcs at
-    /// each end. Exercises a `Boundary2` target containing genuine `Arc2` elements rather than
+    /// each end. Exercises a `CompositeCurve2` target containing genuine `Arc2` elements rather than
     /// only segments.
-    fn stadium_boundary() -> Boundary2 {
+    fn stadium_boundary() -> CompositeCurve2 {
         let mut data = BoundaryData2::new_closed();
         let mut cursor = data.get_cursor(None);
         // Bottom edge, left to right
@@ -743,7 +743,7 @@ mod tests {
     }
 
     /// Wraps a target so that every match it produces reports a fixed measurement uncertainty.
-    /// Neither `Polyline2` nor `Boundary2` carries per-vertex uncertainty today, so this stands in
+    /// Neither `Polyline2` nor `CompositeCurve2` carries per-vertex uncertainty today, so this stands in
     /// for a target built from measured data.
     struct WithSigma<'a>(&'a Polyline2, f64);
 

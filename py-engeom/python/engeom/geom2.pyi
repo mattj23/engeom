@@ -3102,9 +3102,9 @@ class Aabb2:
 
 class Manifold1Pos2:
     """
-    A position along a 1-manifold (boundary) embedded in 2D space.
+    A position along a 1-manifold (a curve) embedded in 2D space.
 
-    Instances are returned by spatial query methods on ``Boundary2``, such as ``at_length``, ``at_start``, ``at_end``,
+    Instances are returned by spatial query methods on ``CompositeCurve2``, such as ``at_length``, ``at_start``, ``at_end``,
     and ``at_closest_to_point``.  They carry the full geometric state at that location: where the point is, which way
     the manifold is traveling, and what the outward surface normal is.
     """
@@ -3112,8 +3112,8 @@ class Manifold1Pos2:
     @property
     def l(self) -> float:
         """
-        The arc-length coordinate of this position measured from the start of the boundary.
-        :return: the length along the boundary to this position.
+        The arc-length coordinate of this position measured from the start of the curve.
+        :return: the length along the curve to this position.
         """
         ...
 
@@ -3165,7 +3165,7 @@ class BoundaryData2:
 
     ``BoundaryData2`` accumulates line segments and arcs in order, maintaining the continuity constraint that each
     new element must begin where the previous one ended.  Once all elements have been added, call ``to_boundary()``
-    to produce a queryable ``Boundary2``.
+    to produce a queryable ``CompositeCurve2``.
 
     Boundaries may be *open* (a path with distinct start and end points) or *closed* (a loop that wraps back onto
     itself).
@@ -3286,22 +3286,22 @@ class BoundaryData2:
         """Return the number of elements currently in the builder."""
         ...
 
-    def to_boundary(self) -> Boundary2:
+    def to_boundary(self) -> CompositeCurve2:
         """
-        Build a queryable ``Boundary2`` from the accumulated elements.
+        Build a queryable ``CompositeCurve2`` from the accumulated elements.
 
-        :return: a new ``Boundary2``.
+        :return: a new ``CompositeCurve2``.
         :raises ValueError: if the geometry is inconsistent (e.g. duplicate points).
         """
         ...
 
 
-class Boundary2:
+class CompositeCurve2:
     """
-    A queryable 2D boundary composed of line segments and arcs.
+    A queryable 2D composite curve, composed of line segments and arcs.
 
-    ``Boundary2`` instances are produced by ``BoundaryData2.to_boundary()``. Once created the geometry is immutable.
-    The boundary may be open or closed.
+    ``CompositeCurve2`` instances are produced by ``BoundaryData2.to_boundary()``. Once created the geometry is
+    immutable. The curve may be open or closed.
 
     Spatial queries return ``Manifold1Pos2`` objects that carry the full geometric state (position, tangent direction,
     and surface normal) at the queried location.
@@ -3310,7 +3310,7 @@ class Boundary2:
     @property
     def is_closed(self) -> bool:
         """
-        Whether this boundary forms a closed loop.
+        Whether this curve forms a closed loop.
         :return: ``True`` for closed, ``False`` for open.
         """
         ...
@@ -3318,14 +3318,14 @@ class Boundary2:
     @property
     def length(self) -> float:
         """
-        The total arc length of the boundary.
+        The total arc length of the curve.
         :return: the total length.
         """
         ...
 
     def at_length(self, length: float) -> Manifold1Pos2:
         """
-        Return the manifold position at a given arc-length along the boundary.
+        Return the manifold position at a given arc-length along the curve.
 
         :param length: the arc length, which must be in ``[0, self.length()]``.
         :return: the manifold position at ``length``.
@@ -3335,21 +3335,21 @@ class Boundary2:
 
     def at_start(self) -> Manifold1Pos2:
         """
-        Return the manifold position at the start of the boundary (``l = 0``).
+        Return the manifold position at the start of the curve (``l = 0``).
         :return: the manifold position at the start.
         """
         ...
 
     def at_end(self) -> Manifold1Pos2:
         """
-        Return the manifold position at the end of the boundary (``l = length()``).
+        Return the manifold position at the end of the curve (``l = length()``).
         :return: the manifold position at the end.
         """
         ...
 
     def at_closest_to_point(self, point: Point2) -> Tuple[int, Manifold1Pos2]:
         """
-        Find the point on the boundary closest to a query point.
+        Find the point on the curve closest to a query point.
 
         :param point: the query point.
         :return: a tuple of ``(element_id, manifold_position)`` where ``element_id`` is the integer id of the element
@@ -3359,7 +3359,7 @@ class Boundary2:
 
     def at_lengths(self, lengths: NDArray[float]) -> NDArray[float]:
         """
-        Evaluate the boundary at multiple arc-length positions in a single call.
+        Evaluate the curve at multiple arc-length positions in a single call.
 
         For each length value, the method returns the position, tangent direction, and surface normal at that location
         on the manifold.  The result is an ``(N, 6)`` array whose columns are arranged as:
@@ -3375,7 +3375,7 @@ class Boundary2:
 
         The tangent points in the direction of increasing arc length.  The normal is the tangent rotated 90 degrees
         clockwise (consistent with the counter-clockwise winding convention, so it points to the *right* of travel /
-        outward from a CCW-wound closed boundary).
+        outward from a CCW-wound closed curve).
 
         :param lengths: a 1-D ``float64`` numpy array of arc-length positions.  Every value must lie in
             ``[0, self.length()]``; any out-of-range value raises ``ValueError``.
@@ -3387,9 +3387,9 @@ class Boundary2:
 
     def to_points(self, tol: float) -> NDArray[float]:
         """
-        Sample the boundary as an array of 2D points.
+        Sample the curve as an array of 2D points.
 
-        The points are placed densely enough that the chord error between adjacent points and the true boundary
+        The points are placed densely enough that the chord error between adjacent points and the true curve
         geometry does not exceed ``tol``.  On straight segments this has no effect; on arcs it controls the angular
         step size.
 
@@ -3402,7 +3402,7 @@ class Boundary2:
     @property
     def aabb(self) -> Aabb2:
         """
-        The axis-aligned bounding box of the boundary.
+        The axis-aligned bounding box of the curve.
         :return: the bounding box.
         """
         ...

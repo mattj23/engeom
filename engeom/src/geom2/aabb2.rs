@@ -23,7 +23,7 @@ pub fn arc_aabb2(circle: &Circle2, angle0: f64, angle: f64) -> Aabb2 {
     // so this implementation is already a huge step up. However, if we can make the AABB
     // creation fast enough here that we don't care about caching it, we can defer/avoid the need
     // to address the fact that all our AABBs are generated on demand for the current entities that
-    // implement BoundaryElement.  Otherwise we probably need to add complexity in the Boundary2
+    // implement BoundaryElement.  Otherwise we probably need to add complexity in the CompositeCurve2
     // struct to deal with it.
 
     let e0 = circle.point_at_angle(angle0);

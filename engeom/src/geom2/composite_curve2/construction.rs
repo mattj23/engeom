@@ -2,7 +2,7 @@
 
 use crate::common::PCoords;
 use crate::geom2::BoundaryData2;
-use crate::geom2::boundary2::data::{BData, BoundaryAddData};
+use crate::geom2::composite_curve2::data::{BData, BoundaryAddData};
 use crate::{AngleDir, Circle2, Line2, Point2, Result};
 
 // ===============================================================================================
