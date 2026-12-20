@@ -28,9 +28,9 @@ from matplotlib.lines import AxLine, Line2D
 from matplotlib.text import Annotation
 
 from engeom.airfoil2 import AfGeometry, OrientFwdAft, OrientUpperLower
-from engeom.geom2 import (Aabb2, Arc2, BoundaryData2, Circle2, CubicSpline2, Curve2, Line2, Point2,
+from engeom.geom2 import (Aabb2, Arc2, BoundaryData2, Circle2, CubicSpline2, Polyline2, Line2, Point2,
                           Segment2, SurfacePoint2, Vector2)
-from engeom.geom3 import (Aabb3, Circle3, Curve3, Iso3, Line3, Mesh3, Plane3, Point3, PointCloud3,
+from engeom.geom3 import (Aabb3, Circle3, Polyline3, Iso3, Line3, Mesh3, Plane3, Point3, PointCloud3,
                           Vector3)
 from engeom.metrology import Distance2, Distance3
 from engeom.plot import LabelPlace
@@ -66,8 +66,8 @@ def artist_count(ax) -> int:
     return len(ax.lines) + len(ax.patches) + len(ax.texts) + len(ax.collections)
 
 
-def sample_curve() -> Curve2:
-    return Curve2(numpy.array([[0.0, 0.0], [1.0, 1.0], [2.0, 0.0], [3.0, 1.0]]), tol=1e-8)
+def sample_curve() -> Polyline2:
+    return Polyline2(numpy.array([[0.0, 0.0], [1.0, 1.0], [2.0, 0.0], [3.0, 1.0]]), tol=1e-8)
 
 
 def sample_boundary():
@@ -407,11 +407,21 @@ def test_draw_circle_rejects_an_iterable_that_is_not_three_values(bad):
 # AxesHelper: zero-valued arguments must not be mistaken for "not supplied"
 # ---------------------------------------------------------------------------
 
-def test_draw_boundary_rejects_a_non_positive_tolerance():
+def test_draw_curve_rejects_a_non_positive_tolerance():
     """ Regression: `tol or default` silently replaced an explicit 0.0 with the computed default. """
     helper = new_helper()
     with pytest.raises(ValueError, match="positive"):
-        helper.draw_boundary(sample_boundary(), tol=0.0)
+        helper.draw_curve(sample_boundary(), tol=0.0)
+
+
+def test_draw_curve_rejects_a_non_positive_tolerance_even_for_a_polyline():
+    """
+    A polyline ignores the tolerance, but a non-positive one is a caller error either way, and
+    accepting it here while refusing it for a composite in the same call would read as a bug.
+    """
+    helper = new_helper()
+    with pytest.raises(ValueError, match="positive"):
+        helper.draw_curve(sample_curve(), tol=0.0)
 
 
 def test_draw_distance_honors_a_zero_label_offset():
@@ -462,18 +472,50 @@ def test_draw_segment_adds_an_artist():
     assert artist_count(helper.ax) > before
 
 
-def test_draw_boundary_adds_an_artist():
+def test_draw_curve_adds_an_artist_for_a_composite():
     helper = new_helper()
     before = artist_count(helper.ax)
-    helper.draw_boundary(sample_boundary(), color="black")
+    helper.draw_curve(sample_boundary(), color="black")
     assert artist_count(helper.ax) > before
 
 
-def test_draw_boundary_accepts_an_explicit_tolerance():
+def test_draw_curve_accepts_an_explicit_tolerance():
     helper = new_helper()
     before = artist_count(helper.ax)
-    helper.draw_boundary(sample_boundary(), tol=0.001)
+    helper.draw_curve(sample_boundary(), tol=0.001)
     assert artist_count(helper.ax) > before
+
+
+def test_draw_curve_mixes_both_kinds_of_curve_in_one_call():
+    """
+    The two kinds are one category now, so a caller holding some of each should not have to make
+    two calls or convert one to the other.
+    """
+    helper = new_helper()
+    lines = helper.draw_curve(sample_curve(), sample_boundary(), sample_curve())
+    assert len(lines) == 3
+
+
+def test_draw_curve_flattens_a_composite_more_finely_at_a_tighter_tolerance():
+    helper = new_helper()
+    coarse = helper.draw_curve(sample_boundary(), tol=0.1)[0]
+    fine = helper.draw_curve(sample_boundary(), tol=0.0001)[0]
+    assert len(fine.get_xdata()) > len(coarse.get_xdata())
+
+
+def test_fill_curve_accepts_a_composite():
+    helper = new_helper()
+    before = artist_count(helper.ax)
+    helper.fill_curve(sample_boundary(), alpha=0.2)
+    assert artist_count(helper.ax) > before
+
+
+@pytest.mark.parametrize("method", ["draw_curve", "fill_curve"])
+@pytest.mark.parametrize("bad", ["not geometry", Point2(0.0, 0.0), Circle2(0.0, 0.0, 1.0)])
+def test_curve_drawing_rejects_something_that_is_not_a_curve(method, bad):
+    helper = new_helper()
+    with pytest.raises(TypeError, match="Polyline2 or CompositeCurve2"):
+        getattr(helper, method)(bad)
 
 
 def test_draw_aabb_adds_one_patch_per_box():
@@ -550,7 +592,7 @@ def test_an_infinite_line_does_not_drag_the_autoscaled_view():
     """
     ax = Figure().subplots()
     helper = AxesHelper(ax)
-    helper.draw_curve(Curve2(numpy.array([[100.0, 100.0], [200.0, 200.0]]), tol=1.0e-6))
+    helper.draw_curve(Polyline2(numpy.array([[100.0, 100.0], [200.0, 200.0]]), tol=1.0e-6))
     ax.autoscale_view()
     before = ax.get_xlim()
 
@@ -562,7 +604,7 @@ def test_an_infinite_line_does_not_drag_the_autoscaled_view():
 def test_a_finite_line_piece_does_take_part_in_autoscaling():
     ax = Figure().subplots()
     helper = AxesHelper(ax)
-    helper.draw_curve(Curve2(numpy.array([[0.0, 0.0], [1.0, 1.0]]), tol=1.0e-6))
+    helper.draw_curve(Polyline2(numpy.array([[0.0, 0.0], [1.0, 1.0]]), tol=1.0e-6))
     ax.autoscale_view()
     before = ax.get_xlim()
 
@@ -581,8 +623,8 @@ def test_draw_normals_adds_one_arrow_per_sample():
 @pytest.mark.parametrize("source", [sample_curve(), sample_boundary()])
 def test_draw_normals_accepts_both_curves_and_boundaries(source):
     """
-    `Curve2` and `Boundary2` are unrelated types, but both are arc-length parameterized and both
-    report a surface point with a normal, which is the entire contract this method needs.
+    `Polyline2` and `CompositeCurve2` are unrelated types, but both are arc-length parameterized
+    and both report a surface point with a normal, which is the entire contract this method needs.
     """
     helper = new_helper()
     arrows = helper.draw_normals(source, count=4, length=0.1)
@@ -612,7 +654,7 @@ def test_draw_normals_points_along_the_surface_normal():
 @pytest.mark.parametrize("bad", ["not geometry", Point2(0.0, 0.0), Circle2(0.0, 0.0, 1.0)])
 def test_draw_normals_rejects_a_source_that_is_neither(bad):
     helper = new_helper()
-    with pytest.raises(TypeError, match="Curve2 or Boundary2"):
+    with pytest.raises(TypeError, match="Polyline2 or CompositeCurve2"):
         helper.draw_normals(bad, count=3, length=0.1)
 
 
@@ -783,7 +825,7 @@ def test_viewport_draw_line_honors_a_zero_start():
 
 def test_viewport_draw_curve_projects_the_curve_vertices():
     view = new_viewport()
-    curve = Curve3(numpy.array([[0.0, 0.0, 0.0], [1.0, 2.0, 5.0], [3.0, 1.0, 9.0]]), tol=1.0e-6)
+    curve = Polyline3(numpy.array([[0.0, 0.0, 0.0], [1.0, 2.0, 5.0], [3.0, 1.0, 9.0]]), tol=1.0e-6)
     line = view.draw_curve(curve)[0]
     # Under the identity view, projecting is just dropping z.
     assert list(line.get_xdata()) == pytest.approx([0.0, 1.0, 3.0], abs=TOL)
@@ -1003,9 +1045,8 @@ VARARGS_CALLS = {
     "draw_circle": lambda h: h.draw_circle(Circle2(0.0, 0.0, 1.0), Circle2(3.0, 0.0, 1.0)),
     "draw_line": lambda h: h.draw_line(Line2.x_axis(), Line2.y_axis()),
     "draw_line_extent": lambda h: h.draw_line(Line2.x_axis(), Line2.y_axis(), t=(0.0, 1.0)),
-    "draw_curve": lambda h: h.draw_curve(sample_curve(), sample_curve()),
+    "draw_curve": lambda h: h.draw_curve(sample_curve(), sample_boundary()),
     "draw_segment": lambda h: h.draw_segment(Segment2(0.0, 0.0, 1.0, 1.0), Segment2(2.0, 2.0, 3.0, 3.0)),
-    "draw_boundary": lambda h: h.draw_boundary(sample_boundary(), sample_boundary()),
     "fill_curve": lambda h: h.fill_curve(sample_curve(), sample_curve()),
     "draw_spline": lambda h: h.draw_spline(
         CubicSpline2(0.0, 0.0, 1.0, 2.0, 2.0, -1.0, 3.0, 0.0),
@@ -1189,7 +1230,7 @@ def test_omitting_color_leaves_the_axes_color_cycle_in_charge():
     ("draw_spline", lambda h: h.draw_spline(
         CubicSpline2(0.0, 0.0, 1.0, 2.0, 2.0, -1.0, 3.0, 0.0), tol=0.01, linestyle="--")[0],
      lambda a: a.get_linestyle() == "--"),
-    ("draw_boundary", lambda h: h.draw_boundary(sample_boundary(), alpha=0.25)[0],
+    ("draw_curve on a composite", lambda h: h.draw_curve(sample_boundary(), alpha=0.25)[0],
      lambda a: a.get_alpha() == 0.25),
     ("draw_circle", lambda h: h.draw_circle(Circle2(0.0, 0.0, 1.0), linewidth=3.0)[0],
      lambda a: a.get_linewidth() == 3.0),
@@ -1281,7 +1322,7 @@ def sample_airfoil() -> AfGeometry:
     trailing edge at (10, 0), and the chord is 20 units long.
     """
     t = numpy.linspace(0.0, 2.0 * numpy.pi, 721)
-    section = Curve2(numpy.column_stack((10.0 * numpy.cos(t), 3.0 * numpy.sin(t))), tol=1e-8)
+    section = Polyline2(numpy.column_stack((10.0 * numpy.cos(t), 3.0 * numpy.sin(t))), tol=1e-8)
     return AfGeometry.from_geometric_analysis(
         section=section,
         general_tol=1e-3,
@@ -1539,7 +1580,7 @@ def test_importing_the_neutral_plot_module_pulls_in_no_backend():
 # Every public method on the helper classes, each of which must be exercised above. Adding a method
 # without adding a test will fail these, in the spirit of test_stub_drift.py.
 EXERCISED_HELPER_MEMBERS = {
-    "draw_aabb", "draw_arc", "draw_arrow", "draw_boundary", "draw_circle", "draw_line",
+    "draw_aabb", "draw_arc", "draw_arrow", "draw_circle", "draw_line",
     "draw_curve", "draw_distance", "draw_labeled_arrow", "draw_point", "draw_segment",
     "draw_airfoil", "draw_colorbar", "draw_normals", "draw_spline", "draw_surface_point",
     "draw_text", "fill_available_space", "fill_curve", "set_bounds",

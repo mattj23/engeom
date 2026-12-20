@@ -2,14 +2,15 @@ pub mod aabb2;
 pub mod align2;
 mod angles2;
 mod arc2;
-mod boundary2;
 mod circle2;
+mod composite_curve2;
 mod cubic_spline2;
 mod curve2;
 mod curve_group2;
 pub mod hull;
 mod iso2;
 mod line2;
+mod polyline2;
 mod segment2;
 
 use crate::AngleDir;
@@ -47,13 +48,14 @@ pub type SurfacePoint2 = SurfacePoint<2>;
 pub use self::aabb2::Aabb2;
 pub use self::angles2::{directed_angle, rot90, rot270, signed_angle};
 pub use self::arc2::Arc2;
-pub use self::boundary2::*;
 pub use self::circle2::{Circle2, CircleTangency};
+pub use self::composite_curve2::*;
 pub use self::cubic_spline2::CubicSpline2;
 pub use self::curve_group2::CurveGroup2;
-pub use self::curve2::{Curve2, CurvePartitioner2, CurveStation2};
+pub use self::curve2::Curve2;
 pub use self::iso2::IsoExtensions2;
 pub use self::line2::{Line2, LineOps2, intersect_lines, intersection_param};
+pub use self::polyline2::{CurvePartitioner2, CurveStation2, Polyline2};
 pub use self::segment2::Segment2;
 
 /// This struct represents a position along a 1-manifold embedded in 2D space. Examples of such

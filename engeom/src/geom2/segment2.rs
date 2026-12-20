@@ -1,6 +1,6 @@
 use crate::AngleDir::Cw;
 use crate::common::{PCoords, Segment};
-use crate::geom2::{Aabb2, BoundaryElement2, LineOps2, Manifold1Pos2, rot90};
+use crate::geom2::{Aabb2, Curve2, LineOps2, Manifold1Pos2, rot90};
 use crate::{Point2, UnitVec2};
 
 /// A line segment in 2D space, defined by two endpoints.
@@ -123,17 +123,20 @@ impl Segment2 {
     }
 }
 
-impl BoundaryElement2 for Segment2 {
+impl Curve2 for Segment2 {
     fn length(&self) -> f64 {
         Segment2::length(self)
     }
 
-    fn at_length(&self, length: f64) -> Manifold1Pos2 {
-        let t = length / self.length();
-        self.at_t(t)
+    fn at_length(&self, length: f64) -> Option<Manifold1Pos2> {
+        if length < 0.0 || length > self.length() {
+            None
+        } else {
+            Some(self.at_t(length / self.length()))
+        }
     }
 
-    fn closest_to_point(&self, point: &dyn PCoords<2>) -> Manifold1Pos2 {
+    fn at_closest_to_point(&self, point: &dyn PCoords<2>) -> Manifold1Pos2 {
         let p = Point2::from(point.coords());
         let t = self.scalar_projection(&p).clamp(0.0, 1.0);
         self.at_t(t)
@@ -141,6 +144,10 @@ impl BoundaryElement2 for Segment2 {
 
     fn aabb(&self) -> Aabb2 {
         Segment2::aabb(self)
+    }
+
+    fn at_start(&self) -> Manifold1Pos2 {
+        self.at_t(0.0)
     }
 
     fn at_end(&self) -> Manifold1Pos2 {
@@ -182,7 +189,7 @@ mod tests {
         let b = Point2::new(4.0, 1.0);
         let seg = Segment2::new(&a, &b).unwrap();
         let test_point = Point2::new(2.0, 3.0);
-        let closest = seg.closest_to_point(&test_point);
+        let closest = seg.at_closest_to_point(&test_point);
         assert_relative_eq!(closest.point, Point2::new(2.0, 1.0), epsilon = 1e-6);
     }
 

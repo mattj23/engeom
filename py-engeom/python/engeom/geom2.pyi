@@ -804,7 +804,7 @@ class CurveStation2:
     A class representing a station along a curve in 2D space. The station is represented by a point on the curve, a
     tangent (direction) vector, and a length along the curve.
 
-    These are created as the result of position finding operations on `Curve2` objects.
+    These are created as the result of position finding operations on `Polyline2` objects.
     """
 
     @property
@@ -878,18 +878,18 @@ class CurveStation2:
         ...
 
 
-class Curve2:
+class Polyline2:
     """
-    A class representing a curve in 2D space. The curve is defined by a set of vertices and the line segments between
-    them (also known as a polyline).
+    A class representing a polyline in 2D space, defined by a set of vertices and the line segments between them.
+    A polyline is the sampled kind of curve, where a `CompositeCurve2` is the analytic kind.
 
     Because the curve is in 2D space, it also has a concept of a surface normal direction, which is orthogonal to the
-    tangent direction of the curve at any point. This normal direction allows a `Curve2` to represent a 2D manifold
+    tangent direction of the curve at any point. This normal direction allows a `Polyline2` to represent a 2D manifold
     surface boundary, defining the concepts of inside and outside.  It is commonly used to represent the surface of a
     solid body in a 2D cross-section.
 
-    Additionally, the `Curve2` object can be used to represent closed regions by connecting the first and last vertices
-    and allowing the curve to be treated as a closed loop. This lets the `Curve2` also represent closed polygons.
+    Additionally, the `Polyline2` object can be used to represent closed regions by connecting the first and last vertices
+    and allowing the curve to be treated as a closed loop. This lets the `Polyline2` also represent closed polygons.
     """
 
     def __init__(
@@ -1027,7 +1027,7 @@ class Curve2:
         """
         ...
 
-    def trim_front(self, length: float) -> Curve2:
+    def trim_front(self, length: float) -> Polyline2:
         """
         Remove the front of the curve by a given length and return a new curve.
         :param length: the length to trim from the front of the curve.
@@ -1035,7 +1035,7 @@ class Curve2:
         """
         ...
 
-    def trim_back(self, length: float) -> Curve2:
+    def trim_back(self, length: float) -> Polyline2:
         """
         Remove the back of the curve by a given length and return a new curve.
         :param length: the length to trim from the back of the curve.
@@ -1043,7 +1043,7 @@ class Curve2:
         """
         ...
 
-    def between_lengths(self, l0: float, l1: float) -> Curve2:
+    def between_lengths(self, l0: float, l1: float) -> Polyline2:
         """
         Attempt to get a new curve cut between two lengths along the curve. If the lengths are not valid, a ValueError
         will be thrown.
@@ -1057,7 +1057,7 @@ class Curve2:
         """
         ...
 
-    def between_lengths_by_control(self, a: float, b: float, control: float) -> Curve2:
+    def between_lengths_by_control(self, a: float, b: float, control: float) -> Polyline2:
         """
         Attempt to get a new curve cut between two lengths along the curve, with a control point that will be used to
         determine which side of the curve to keep. This is primarily helpful on closed curves when you can find a length
@@ -1071,14 +1071,14 @@ class Curve2:
         :return: a new curve between the two lengths
         """
 
-    def reversed(self) -> Curve2:
+    def reversed(self) -> Polyline2:
         """
         Reverse the curve and return a new curve.
         :return: a new curve with the vertices in reverse order.
         """
         ...
 
-    def closed_within(self, max_gap: float) -> Curve2:
+    def closed_within(self, max_gap: float) -> Polyline2:
         """
         Return a closed copy of this curve, bridging the gap between its last and first vertices when
         that gap is no larger than `max_gap`.
@@ -1127,7 +1127,7 @@ class Curve2:
         """
         ...
 
-    def simplify(self, tol: float) -> Curve2:
+    def simplify(self, tol: float) -> Polyline2:
         """
         Simplify the curve using the Ramer-Douglas-Peucker algorithm.
         :param tol: the tolerance to use for simplification.
@@ -1135,7 +1135,7 @@ class Curve2:
         """
         ...
 
-    def resample(self, resample: ResampleEnum) -> Curve2:
+    def resample(self, resample: ResampleEnum) -> Polyline2:
         """
         Resample the curve using the given resampling method. The resampling method can be one of the following:
 
@@ -1148,7 +1148,7 @@ class Curve2:
         """
         ...
 
-    def new_transformed_by(self, transform: Iso2) -> Curve2:
+    def new_transformed_by(self, transform: Iso2) -> Polyline2:
         """
         Transform the curve by the given transform and return a new curve.
         :param transform: the transform to apply to the curve.
@@ -1156,10 +1156,10 @@ class Curve2:
         """
         ...
 
-    def to_3d(self) -> geom3.Curve3:
+    def to_3d(self) -> geom3.Polyline3:
         """
         Convert the curve to a 3D curve by adding a z-coordinate of 0 to all points.
-        :return: a new `Curve3` object representing the curve in 3D space.
+        :return: a new `Polyline3` object representing the curve in 3D space.
         """
         ...
 
@@ -1171,7 +1171,7 @@ class Curve2:
         """
         ...
 
-    def offset_vertices(self, offset: float) -> Curve2:
+    def offset_vertices(self, offset: float) -> Polyline2:
         """
         Create a new curve which is the result of offsetting the vertices of this curve by the
         given offset. The direction of each vertex offset will be the same as the direction of the
@@ -1189,7 +1189,7 @@ class Curve2:
         """
         ...
 
-    def offset_segments(self, offset: float) -> Curve2:
+    def offset_segments(self, offset: float) -> Polyline2:
         """
         Create a new curve which is the result of offsetting the segments of this curve by the
         given offset. The direction of the offset is perpendicular to the direction of the segment,
@@ -1208,7 +1208,7 @@ class Curve2:
         """
         ...
 
-    def __add__(self, other: Curve2) -> Curve2:
+    def __add__(self, other: Polyline2) -> Polyline2:
         """
         Concatenate two curves together, returning a new curve that is the result of appending the vertices of the
         second curve to the first curve. Both curves must be open or this will throw an error. The resulting curve
@@ -1220,7 +1220,7 @@ class Curve2:
         ...
 
     @staticmethod
-    def load_tccurve2(path: str | Path) -> Curve2:
+    def load_tccurve2(path: str | Path) -> Polyline2:
         """
         Load a curve from a tolerance-compressed 2D curve (.tccurve2) file. The tccurve2 format
         stores vertex positions as integers scaled within the bounding box of the point data, using
@@ -1251,10 +1251,10 @@ class Curve2:
 
 class CurveGroup2:
     """
-    A collection of disjoint `Curve2` polylines treated as a single rigid entity, such as the loops
+    A collection of disjoint `Polyline2` polylines treated as a single rigid entity, such as the loops
     and open segments produced by a planar section of a `Mesh3`.
 
-    Where a `Curve2` is a single connected polyline, a group holds any number of them, closed or
+    Where a `Polyline2` is a single connected polyline, a group holds any number of them, closed or
     open in any mixture, and answers the whole-entity questions that treating them one at a time
     would get wrong: the bounding box of everything, the closest position on *any* member, and a
     rigid transform applied to all of them together.
@@ -1266,7 +1266,7 @@ class CurveGroup2:
     and yield the member curves in order.
     """
 
-    def __init__(self, curves: List[Curve2]) -> None:
+    def __init__(self, curves: List[Polyline2]) -> None:
         """
         Create a curve group from its member curves, which are kept in the order given. That order
         defines the member indices reported by queries.
@@ -1283,11 +1283,11 @@ class CurveGroup2:
         ...
 
     @overload
-    def __getitem__(self, index: int) -> Curve2:
+    def __getitem__(self, index: int) -> Polyline2:
         ...
 
     @overload
-    def __getitem__(self, index: slice) -> List[Curve2]:
+    def __getitem__(self, index: slice) -> List[Polyline2]:
         ...
 
     def __getitem__(self, index):
@@ -1304,14 +1304,14 @@ class CurveGroup2:
         """
         ...
 
-    def __iter__(self) -> Iterator[Curve2]:
+    def __iter__(self) -> Iterator[Polyline2]:
         """
         Iterate over the member curves, in member order.
         """
         ...
 
     @property
-    def curves(self) -> List[Curve2]:
+    def curves(self) -> List[Polyline2]:
         """
         The member curves, in member order.
         """
@@ -1361,7 +1361,7 @@ class CurveGroup2:
         end-to-start joins are made, so every member keeps its direction and none is reversed.
         Closed members take no part and pass through unchanged. A chain whose last vertex comes back
         around to its first vertex within the first member's tolerance becomes a closed curve; a
-        chain that stops short of that stays open, and `Curve2.closed_within` closes it
+        chain that stops short of that stays open, and `Polyline2.closed_within` closes it
         across a larger gap.
 
         The result has one member for each remaining chain, so a section through a part with a hole
@@ -1379,7 +1379,7 @@ class CurveGroup2:
         Load a group from a tolerance-compressed 2D curve (.tccurve2) file, taking every curve in
         the file as a member in the order the file stores them.
 
-        These files are collections, so this also reads a file written by `Curve2.save_tccurve2`,
+        These files are collections, so this also reads a file written by `Polyline2.save_tccurve2`,
         which arrives as a group of one.
 
         :param path: the path to the .tccurve2 file to load.
@@ -3102,9 +3102,9 @@ class Aabb2:
 
 class Manifold1Pos2:
     """
-    A position along a 1-manifold (boundary) embedded in 2D space.
+    A position along a 1-manifold (a curve) embedded in 2D space.
 
-    Instances are returned by spatial query methods on ``Boundary2``, such as ``at_length``, ``at_start``, ``at_end``,
+    Instances are returned by spatial query methods on ``CompositeCurve2``, such as ``at_length``, ``at_start``, ``at_end``,
     and ``at_closest_to_point``.  They carry the full geometric state at that location: where the point is, which way
     the manifold is traveling, and what the outward surface normal is.
     """
@@ -3112,8 +3112,8 @@ class Manifold1Pos2:
     @property
     def l(self) -> float:
         """
-        The arc-length coordinate of this position measured from the start of the boundary.
-        :return: the length along the boundary to this position.
+        The arc-length coordinate of this position measured from the start of the curve.
+        :return: the length along the curve to this position.
         """
         ...
 
@@ -3165,7 +3165,7 @@ class BoundaryData2:
 
     ``BoundaryData2`` accumulates line segments and arcs in order, maintaining the continuity constraint that each
     new element must begin where the previous one ended.  Once all elements have been added, call ``to_boundary()``
-    to produce a queryable ``Boundary2``.
+    to produce a queryable ``CompositeCurve2``.
 
     Boundaries may be *open* (a path with distinct start and end points) or *closed* (a loop that wraps back onto
     itself).
@@ -3286,22 +3286,22 @@ class BoundaryData2:
         """Return the number of elements currently in the builder."""
         ...
 
-    def to_boundary(self) -> Boundary2:
+    def to_boundary(self) -> CompositeCurve2:
         """
-        Build a queryable ``Boundary2`` from the accumulated elements.
+        Build a queryable ``CompositeCurve2`` from the accumulated elements.
 
-        :return: a new ``Boundary2``.
+        :return: a new ``CompositeCurve2``.
         :raises ValueError: if the geometry is inconsistent (e.g. duplicate points).
         """
         ...
 
 
-class Boundary2:
+class CompositeCurve2:
     """
-    A queryable 2D boundary composed of line segments and arcs.
+    A queryable 2D composite curve, composed of line segments and arcs.
 
-    ``Boundary2`` instances are produced by ``BoundaryData2.to_boundary()``. Once created the geometry is immutable.
-    The boundary may be open or closed.
+    ``CompositeCurve2`` instances are produced by ``BoundaryData2.to_boundary()``. Once created the geometry is
+    immutable. The curve may be open or closed.
 
     Spatial queries return ``Manifold1Pos2`` objects that carry the full geometric state (position, tangent direction,
     and surface normal) at the queried location.
@@ -3310,7 +3310,7 @@ class Boundary2:
     @property
     def is_closed(self) -> bool:
         """
-        Whether this boundary forms a closed loop.
+        Whether this curve forms a closed loop.
         :return: ``True`` for closed, ``False`` for open.
         """
         ...
@@ -3318,14 +3318,14 @@ class Boundary2:
     @property
     def length(self) -> float:
         """
-        The total arc length of the boundary.
+        The total arc length of the curve.
         :return: the total length.
         """
         ...
 
     def at_length(self, length: float) -> Manifold1Pos2:
         """
-        Return the manifold position at a given arc-length along the boundary.
+        Return the manifold position at a given arc-length along the curve.
 
         :param length: the arc length, which must be in ``[0, self.length()]``.
         :return: the manifold position at ``length``.
@@ -3335,21 +3335,21 @@ class Boundary2:
 
     def at_start(self) -> Manifold1Pos2:
         """
-        Return the manifold position at the start of the boundary (``l = 0``).
+        Return the manifold position at the start of the curve (``l = 0``).
         :return: the manifold position at the start.
         """
         ...
 
     def at_end(self) -> Manifold1Pos2:
         """
-        Return the manifold position at the end of the boundary (``l = length()``).
+        Return the manifold position at the end of the curve (``l = length()``).
         :return: the manifold position at the end.
         """
         ...
 
     def at_closest_to_point(self, point: Point2) -> Tuple[int, Manifold1Pos2]:
         """
-        Find the point on the boundary closest to a query point.
+        Find the point on the curve closest to a query point.
 
         :param point: the query point.
         :return: a tuple of ``(element_id, manifold_position)`` where ``element_id`` is the integer id of the element
@@ -3359,7 +3359,7 @@ class Boundary2:
 
     def at_lengths(self, lengths: NDArray[float]) -> NDArray[float]:
         """
-        Evaluate the boundary at multiple arc-length positions in a single call.
+        Evaluate the curve at multiple arc-length positions in a single call.
 
         For each length value, the method returns the position, tangent direction, and surface normal at that location
         on the manifold.  The result is an ``(N, 6)`` array whose columns are arranged as:
@@ -3375,7 +3375,7 @@ class Boundary2:
 
         The tangent points in the direction of increasing arc length.  The normal is the tangent rotated 90 degrees
         clockwise (consistent with the counter-clockwise winding convention, so it points to the *right* of travel /
-        outward from a CCW-wound closed boundary).
+        outward from a CCW-wound closed curve).
 
         :param lengths: a 1-D ``float64`` numpy array of arc-length positions.  Every value must lie in
             ``[0, self.length()]``; any out-of-range value raises ``ValueError``.
@@ -3387,22 +3387,21 @@ class Boundary2:
 
     def to_points(self, tol: float) -> NDArray[float]:
         """
-        Sample the boundary as an array of 2D points.
+        Sample the curve as an array of 2D points.
 
-        The points are placed densely enough that the chord error between adjacent points and the true boundary
+        The points are placed densely enough that the chord error between adjacent points and the true curve
         geometry does not exceed ``tol``.  On straight segments this has no effect; on arcs it controls the angular
         step size.
 
         :param tol: the maximum chord deviation from the true geometry.
         :return: a numpy array of shape ``(N, 2)`` containing the sampled points.
-        :raises ValueError: if sampling fails.
         """
         ...
 
     @property
     def aabb(self) -> Aabb2:
         """
-        The axis-aligned bounding box of the boundary.
+        The axis-aligned bounding box of the curve.
         :return: the bounding box.
         """
         ...

@@ -1,6 +1,6 @@
 //! This module generalizes fitting of a cubic Bézier spline to sample points.
 //!
-//! The mechanism mirrors the boundary fitting in `geom2::boundary2`: the caller supplies a builder
+//! The mechanism mirrors the boundary fitting in `geom2::composite_curve2`: the caller supplies a builder
 //! closure that turns a parameter vector into a [`CubicSpline`], an initial guess for those
 //! parameters, and the sample points to fit against. A Levenberg-Marquardt minimization then drives
 //! the parameters so that the spline best fits the points in a least-squares sense, where each

@@ -11,7 +11,7 @@
 //!   directions the translation parameters act along, and which degrees of freedom ([`Dof6`]) are
 //!   free to move at all.
 //! - [`SurfaceTarget3`] is the stationary entity being aligned to. It is implemented for `Mesh3`,
-//!   `ExtrudedBoundary3`, and `RevolvedBoundary3`, and reports an [`AlignSurfMatch3`] for any
+//!   `ExtrudedProfile3`, and `RevolvedProfile3`, and reports an [`AlignSurfMatch3`] for any
 //!   query point: the closest position, its normal, whether the projection actually landed on the
 //!   target's interior, and optionally the target's own measurement uncertainty there.
 //! - [`points_to_surface3`] runs the solver, with behavior controlled by [`AlignOptions3`].

@@ -2,7 +2,7 @@
 
 use crate::common::PCoords;
 use crate::geom2::BoundaryData2;
-use crate::geom2::boundary2::data::{BData, BoundaryAddData};
+use crate::geom2::composite_curve2::data::{BData, BoundaryAddData};
 use crate::{AngleDir, Circle2, Line2, Point2, Result};
 
 // ===============================================================================================
@@ -231,6 +231,7 @@ mod tests {
     use super::*;
     use crate::AngleDir::{Ccw, Cw};
     use crate::common::points::to_points;
+    use crate::geom2::Curve2;
     use approx::assert_relative_eq;
     use std::f64::consts::PI;
 

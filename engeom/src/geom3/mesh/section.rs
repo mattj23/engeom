@@ -23,7 +23,8 @@ use crate::geom3::Aabb3;
 use crate::geom3::mesh::edges::edge_key;
 use crate::geom3::planar_map::vertex_length_weights;
 use crate::{
-    Curve3, CurveGroup3, IndexMask, Line3, PlanarMap, Plane3, PlaneFrame, Point3, Result, Vector3,
+    CurveGroup3, IndexMask, Line3, PlanarMap, Plane3, PlaneFrame, Point3, Polyline3, Result,
+    Vector3,
 };
 use parry3d_f64::partitioning::TraversalAction;
 use parry3d_f64::shape::TriMesh;
@@ -91,7 +92,7 @@ impl Mesh3 {
     /// a hole produces an outer and an inner loop, while an open mesh produces unclosed strands.
     /// These curves move together as one rigid body, which is what the group represents.
     ///
-    /// Closed loops come back with their first vertex repeated as the last, since a `Curve3` has
+    /// Closed loops come back with their first vertex repeated as the last, since a `Polyline3` has
     /// no closed flag of its own. That is what lets [`PlanarMap::curve_group_to_2d`] and
     /// [`crate::common::To2D`] recover the closure, so do not strip it.
     ///
@@ -157,7 +158,7 @@ impl Mesh3 {
         for group in chain_segments(&segments) {
             let mut curve_points = group.iter().map(|&i| segments[i].a).collect::<Vec<_>>();
             curve_points.push(segments[group[group.len() - 1]].b);
-            results.push(Curve3::from_points(&curve_points, curve_tol)?);
+            results.push(Polyline3::from_points(&curve_points, curve_tol)?);
         }
 
         // Report this here instead of leaving it to `CurveGroup3::new`, whose general message

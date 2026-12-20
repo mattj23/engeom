@@ -1,4 +1,4 @@
-use crate::geom2::{Curve2, CurveStation2, Point2, SurfacePoint2, Vector2};
+use crate::geom2::{CurveStation2, Point2, Polyline2, SurfacePoint2, Vector2};
 use crate::metrology::Distance2;
 use engeom::airfoil2::SectionInput;
 use engeom::airfoil2::edges::AfEdgeFit as InnerAfEdgeFit;
@@ -326,7 +326,7 @@ fn fit_err(e: Box<dyn std::error::Error>) -> PyErr {
 
 #[pyfunction]
 pub fn fit_open_edge(
-    section: &Curve2,
+    section: &Polyline2,
     tol: f64,
     circles: Vec<Inscribed>,
     at_front: bool,
@@ -339,7 +339,7 @@ pub fn fit_open_edge(
 
 #[pyfunction]
 pub fn is_open_at_end(
-    section: &Curve2,
+    section: &Polyline2,
     tol: f64,
     circles: Vec<Inscribed>,
     at_front: bool,
@@ -351,7 +351,7 @@ pub fn is_open_at_end(
 
 #[pyfunction]
 pub fn fit_square_edge(
-    section: &Curve2,
+    section: &Polyline2,
     tol: f64,
     circles: Vec<Inscribed>,
     at_front: bool,
@@ -364,7 +364,7 @@ pub fn fit_square_edge(
 
 #[pyfunction]
 pub fn fit_rounded_square_edge(
-    section: &Curve2,
+    section: &Polyline2,
     tol: f64,
     circles: Vec<Inscribed>,
     at_front: bool,
@@ -377,7 +377,7 @@ pub fn fit_rounded_square_edge(
 
 #[pyfunction]
 pub fn fit_sharp_edge(
-    section: &Curve2,
+    section: &Polyline2,
     tol: f64,
     circles: Vec<Inscribed>,
     at_front: bool,
@@ -390,7 +390,7 @@ pub fn fit_sharp_edge(
 
 #[pyfunction]
 pub fn fit_full_round_edge(
-    section: &Curve2,
+    section: &Polyline2,
     tol: f64,
     circles: Vec<Inscribed>,
     at_front: bool,
@@ -403,7 +403,7 @@ pub fn fit_full_round_edge(
 
 #[pyfunction]
 pub fn fit_blended_round_edge(
-    section: &Curve2,
+    section: &Polyline2,
     tol: f64,
     circles: Vec<Inscribed>,
     at_front: bool,
@@ -415,7 +415,7 @@ pub fn fit_blended_round_edge(
 }
 
 #[pyfunction]
-pub fn extract_inscribed_circles(section: &Curve2, tol: f64) -> PyResult<Vec<Inscribed>> {
+pub fn extract_inscribed_circles(section: &Polyline2, tol: f64) -> PyResult<Vec<Inscribed>> {
     let input = SectionInput::new(section.get_inner(), tol);
     engeom::airfoil2::camber::extract_inscribed_circles(&input)
         .map(|v| v.into_iter().map(Inscribed::from_inner).collect())
@@ -594,9 +594,9 @@ pub fn af_side_from_str(s: &str) -> PyResult<InnerAfSide> {
 #[pyclass(module = "engeom.airfoil2")]
 pub struct AfGeometry {
     inner: InnerAfGeometry,
-    camber: Option<Py<Curve2>>,
-    upper: Option<Py<Curve2>>,
-    lower: Option<Py<Curve2>>,
+    camber: Option<Py<Polyline2>>,
+    upper: Option<Py<Polyline2>>,
+    lower: Option<Py<Polyline2>>,
     circle_array: Option<Py<PyArrayDyn<f64>>>,
 }
 
@@ -621,7 +621,7 @@ impl AfGeometry {
     /// splits the section into upper and lower surfaces.
     #[staticmethod]
     fn from_geometric_analysis(
-        section: &Curve2,
+        section: &Polyline2,
         general_tol: f64,
         fwd_aft: OrientFwdAft,
         upper_lower: OrientUpperLower,
@@ -655,9 +655,9 @@ impl AfGeometry {
 
     /// The mean camber line, oriented from leading edge to trailing edge.
     #[getter]
-    fn camber<'py>(&mut self, py: Python<'py>) -> &Bound<'py, Curve2> {
+    fn camber<'py>(&mut self, py: Python<'py>) -> &Bound<'py, Polyline2> {
         if self.camber.is_none() {
-            let c = Curve2::from_inner(self.inner.camber.clone());
+            let c = Polyline2::from_inner(self.inner.camber.clone());
             self.camber = Some(Py::new(py, c).unwrap());
         }
         self.camber.as_ref().unwrap().bind(py)
@@ -665,9 +665,9 @@ impl AfGeometry {
 
     /// The upper (suction) surface curve.
     #[getter]
-    fn upper<'py>(&mut self, py: Python<'py>) -> &Bound<'py, Curve2> {
+    fn upper<'py>(&mut self, py: Python<'py>) -> &Bound<'py, Polyline2> {
         if self.upper.is_none() {
-            let u = Curve2::from_inner(self.inner.upper.clone());
+            let u = Polyline2::from_inner(self.inner.upper.clone());
             self.upper = Some(Py::new(py, u).unwrap());
         }
         self.upper.as_ref().unwrap().bind(py)
@@ -675,9 +675,9 @@ impl AfGeometry {
 
     /// The lower (pressure) surface curve.
     #[getter]
-    fn lower<'py>(&mut self, py: Python<'py>) -> &Bound<'py, Curve2> {
+    fn lower<'py>(&mut self, py: Python<'py>) -> &Bound<'py, Polyline2> {
         if self.lower.is_none() {
-            let l = Curve2::from_inner(self.inner.lower.clone());
+            let l = Polyline2::from_inner(self.inner.lower.clone());
             self.lower = Some(Py::new(py, l).unwrap());
         }
         self.lower.as_ref().unwrap().bind(py)

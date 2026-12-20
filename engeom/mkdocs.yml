@@ -11,7 +11,8 @@ nav:
       - Discrete Domain: common/discrete_domain.md
   - 2D Geometry:
       - Point Collections (2D): geom2/point_collections.md
-      - Curve (2D): geom2/curve.md
+      - Curves (2D): geom2/curves.md
+      - Polylines (2D): geom2/polyline.md
       - Primitive Shapes: geom2/shapes.md
       - Alignments: geom2/alignment.md
   - Airfoils:

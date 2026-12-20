@@ -12,7 +12,7 @@ from __future__ import annotations
 import numpy
 import pyvista
 
-from engeom.geom3 import Curve3, CurveGroup3, Mesh3, MeshData3, PointCloud3, Segment3
+from engeom.geom3 import Polyline3, CurveGroup3, Mesh3, MeshData3, PointCloud3, Segment3
 
 from .._coerce import Coords3, to_tuple3
 
@@ -57,7 +57,7 @@ def to_polydata(entity) -> pyvista.PolyData:
     or discarded some of them.
 
     :param entity: the entity to convert. A `Mesh3` or `MeshData3` becomes a triangle surface, a
-        `PointCloud3` or an `(n, 3)` array of coordinates becomes a vertex cloud, a `Curve3` or
+        `PointCloud3` or an `(n, 3)` array of coordinates becomes a vertex cloud, a `Polyline3` or
         `Segment3` becomes a single polyline, and a `CurveGroup3` becomes one polyline per curve.
     :return: the `PolyData` representing the entity.
     :raises TypeError: if the entity is not one of the types listed above.
@@ -75,7 +75,7 @@ def to_polydata(entity) -> pyvista.PolyData:
     if isinstance(entity, CurveGroup3):
         return _stamp_ids(_lines_polydata(*[c.points for c in entity.curves]))
 
-    if isinstance(entity, Curve3):
+    if isinstance(entity, Polyline3):
         return _stamp_ids(_lines_polydata(entity.points))
 
     if isinstance(entity, Segment3):

@@ -125,12 +125,12 @@ DELIBERATE_METHODS = {
     # The `at_` family is a set of queries, and the rest of it takes arguments: `at_length(l)`,
     # `at_fraction(f)`, `at_closest_to_point(p)`. Splitting the family so that two members are
     # properties and three are calls would read worse than either extreme.
-    "Boundary2.at_end",
-    "Boundary2.at_start",
-    "Curve2.at_back",
-    "Curve2.at_front",
-    "Curve3.at_back",
-    "Curve3.at_front",
+    "CompositeCurve2.at_end",
+    "CompositeCurve2.at_start",
+    "Polyline2.at_back",
+    "Polyline2.at_front",
+    "Polyline3.at_back",
+    "Polyline3.at_front",
     # Gauss-Legendre quadrature over the parameter range, so a real computation rather than a
     # value the spline is holding.
     "CubicSpline2.arc_length",

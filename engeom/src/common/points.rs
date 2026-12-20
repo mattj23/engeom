@@ -652,7 +652,7 @@ pub fn merge_points_by_tol<const D: usize>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geom2::{Curve2, Point2};
+    use crate::geom2::{Point2, Polyline2};
     use crate::{Point3, Vector2};
     use approx::assert_relative_eq;
 
@@ -678,15 +678,15 @@ mod tests {
         assert_relative_eq!(reduced[2], Point2::new(1.0, 1.0));
     }
 
-    fn curve_from(points: &[(f64, f64)]) -> Curve2 {
+    fn curve_from(points: &[(f64, f64)]) -> Polyline2 {
         let points = points
             .iter()
             .map(|(x, y)| Point2::new(*x, *y))
             .collect::<Vec<_>>();
-        Curve2::from_points(&points, 0.001, false).unwrap()
+        Polyline2::from_points(&points, 0.001, false).unwrap()
     }
 
-    fn insert(c: &mut Curve2, l: f64) -> Curve2 {
+    fn insert(c: &mut Polyline2, l: f64) -> Polyline2 {
         let points = c.clone_points();
         let lengths = c.lengths();
         let mut working = points
@@ -697,7 +697,7 @@ mod tests {
         working.push((l, c.at_length(l).unwrap().point()));
         working.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
         let points = working.iter().map(|(_, p)| *p).collect::<Vec<_>>();
-        Curve2::from_points(&points, 0.001, false).unwrap()
+        Polyline2::from_points(&points, 0.001, false).unwrap()
     }
 
     #[test]

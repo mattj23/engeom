@@ -7,7 +7,7 @@
 //! between engeom's geometry types and that crate's containers, plus the two engeom-specific
 //! decisions that adapter has to make:
 //!
-//! - A [`Curve2`](crate::Curve2) or [`Curve3`](crate::Curve3) carries a chordal reconstruction
+//! - A [`Polyline2`](crate::Polyline2) or [`Polyline3`](crate::Polyline3) carries a chordal reconstruction
 //!   tolerance, which is not a property of the stored points. It travels as item metadata under
 //!   [`curve::CHORD_TOL`], a key the format stores and never interprets.
 //! - The format stores geometry only, so writing a mesh carrying attributes is an error naming

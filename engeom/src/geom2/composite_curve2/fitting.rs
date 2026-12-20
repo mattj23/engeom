@@ -3,12 +3,12 @@
 use crate::common::consensus::weights::{MagsacWeight, estimate_sigma_max};
 use crate::common::points::dist;
 use crate::common::{PCoords, RefinementHalt, SPCoords, SolveQuality, TerminationReason};
-use crate::geom2::{Boundary2, Manifold1Pos2};
+use crate::geom2::{CompositeCurve2, Curve2, Manifold1Pos2};
 use crate::na::{DVector, Dyn, Matrix, Owned, U1, Vector};
 use crate::{Point2, Result, SurfacePoint2, VecDot};
 use levenberg_marquardt::{LeastSquaresProblem, LevenbergMarquardt};
 
-pub type BndBuildFn = Box<dyn Fn(&DVector<f64>) -> Result<Boundary2>>;
+pub type BndBuildFn = Box<dyn Fn(&DVector<f64>) -> Result<CompositeCurve2>>;
 const DELTA: f64 = 1e-6;
 
 /// The residual of a single sample: its distance to the closest position on the boundary, signed
@@ -162,9 +162,9 @@ impl BoundaryFitResult {
 // Fitting a boundary to discrete points
 // =============================================================================================
 
-/// Given a set of points, a function which takes a parameter vector and produces a [`Boundary2`],
+/// Given a set of points, a function which takes a parameter vector and produces a [`CompositeCurve2`],
 /// and an initial guess, this function will attempt to perform a Levenberg-Marquardt best fit of
-/// the parameters to produce a `Boundary2` that minimizes the residuals of the points projected
+/// the parameters to produce a `CompositeCurve2` that minimizes the residuals of the points projected
 /// onto the boundary.
 ///
 /// You will need to provide a `DVector` with a reasonable initial guess, and a [`BndBuildFn`] that
@@ -190,9 +190,9 @@ impl BoundaryFitResult {
 ///   as the distance from each point to the closest point on the boundary, so the points will
 ///   "pull" the closest area of the boundary towards themselves, but won't have any effect on
 ///   the boundary farther away.
-/// * `builder`: A function that takes a `DVector` of parameters and produces a `Boundary2`.
+/// * `builder`: A function that takes a `DVector` of parameters and produces a `CompositeCurve2`.
 /// * `initial`: An initial guess for the parameters. The `builder` function must return an
-///   `Ok(Boundary2)` with this input for the fitting algorithm to initialize. The algorithm will
+///   `Ok(CompositeCurve2)` with this input for the fitting algorithm to initialize. The algorithm will
 ///   use the size of the initial guess to determine the number of parameters, so make sure it
 ///   matches what the `builder` function is expecting.
 /// * `ignore_ends`: if `true`, points that project onto the ends of an open boundary will have
@@ -268,14 +268,14 @@ impl<'a> BoundaryToPoints<'a> {
 }
 
 impl BoundaryFittable for BoundaryToPoints<'_> {
-    fn residuals_and_weights(&self, boundary: &Boundary2) -> (DVector<f64>, DVector<f64>) {
+    fn residuals_and_weights(&self, boundary: &CompositeCurve2) -> (DVector<f64>, DVector<f64>) {
         let bounds = f64::EPSILON..(boundary.length() - f64::EPSILON);
         let mut res = DVector::zeros(self.points.len());
         let mut weights = DVector::zeros(self.points.len());
         weights.fill(1.0);
 
         for i in 0..self.points.len() {
-            let (_, m) = boundary.at_closest_to_point(&self.points[i]);
+            let m = boundary.at_closest_to_point(&self.points[i]);
             if self.ignore_ends {
                 weights[i] = if bounds.contains(&m.l) { 1.0 } else { 0.0 };
             }
@@ -285,8 +285,8 @@ impl BoundaryFittable for BoundaryToPoints<'_> {
         (res, weights)
     }
 
-    fn residual_only(&self, sample_i: usize, boundary: &Boundary2) -> f64 {
-        let (_, m) = boundary.at_closest_to_point(&self.points[sample_i]);
+    fn residual_only(&self, sample_i: usize, boundary: &CompositeCurve2) -> f64 {
+        let m = boundary.at_closest_to_point(&self.points[sample_i]);
         signed_residual(&m, &self.points[sample_i])
     }
 }
@@ -296,8 +296,8 @@ impl BoundaryFittable for BoundaryToPoints<'_> {
 // =============================================================================================
 
 /// Given a set of surface points, a function which takes a parameter vector and produces a
-/// [`Boundary2`], and an initial guess, this function will attempt to perform a Levenberg-Marquardt
-/// best fit of the parameters to produce a `Boundary2` that minimizes the residuals of the surface
+/// [`CompositeCurve2`], and an initial guess, this function will attempt to perform a Levenberg-Marquardt
+/// best fit of the parameters to produce a `CompositeCurve2` that minimizes the residuals of the surface
 /// points projected onto the boundary and weighted by their dot product with the boundary normal
 /// at the projection site.
 ///
@@ -311,9 +311,9 @@ impl BoundaryFittable for BoundaryToPoints<'_> {
 /// # Arguments
 ///
 /// * `points`: a slice of `SurfacePoint2` entities, representing points and their surface normals
-/// * `builder`: A function that takes a `DVector` of parameters and produces a `Boundary2`.
+/// * `builder`: A function that takes a `DVector` of parameters and produces a `CompositeCurve2`.
 /// * `initial`: An initial guess for the parameters. The `builder` function must return an
-///   `Ok(Boundary2)` with this input for the fitting algorithm to initialize. The algorithm will
+///   `Ok(CompositeCurve2)` with this input for the fitting algorithm to initialize. The algorithm will
 ///   use the size of the initial guess to determine the number of parameters, so make sure it
 ///   matches what the `builder` function is expecting.
 /// * `weight_mode`: the mode by which the surface normal dot products produce a weight. If you
@@ -411,14 +411,14 @@ impl<'a> BoundaryToSurfacePoints<'a> {
 }
 
 impl BoundaryFittable for BoundaryToSurfacePoints<'_> {
-    fn residuals_and_weights(&self, boundary: &Boundary2) -> (DVector<f64>, DVector<f64>) {
+    fn residuals_and_weights(&self, boundary: &CompositeCurve2) -> (DVector<f64>, DVector<f64>) {
         let bounds = f64::EPSILON..(boundary.length() - f64::EPSILON);
         let mut res = DVector::zeros(self.points.len());
         let mut weights = DVector::zeros(self.points.len());
         weights.fill(1.0);
 
         for i in 0..self.points.len() {
-            let (_, m) = boundary.at_closest_to_point(&self.points[i]);
+            let m = boundary.at_closest_to_point(&self.points[i]);
             let dot = self.points[i].normal.dot(&m.normal);
             weights[i] = match self.weight_mode {
                 VecDot::AsIs => dot,
@@ -436,8 +436,8 @@ impl BoundaryFittable for BoundaryToSurfacePoints<'_> {
         (res, weights)
     }
 
-    fn residual_only(&self, sample_i: usize, boundary: &Boundary2) -> f64 {
-        let (_, m) = boundary.at_closest_to_point(&self.points[sample_i]);
+    fn residual_only(&self, sample_i: usize, boundary: &CompositeCurve2) -> f64 {
+        let m = boundary.at_closest_to_point(&self.points[sample_i]);
         signed_residual(&m, &self.points[sample_i])
     }
 }
@@ -551,19 +551,19 @@ pub trait BoundaryFittable {
     /// `residual_only(i, ...)` should be identical.
     ///
     /// Return in the order: `(residuals, weights)`
-    fn residuals_and_weights(&self, boundary: &Boundary2) -> (DVector<f64>, DVector<f64>);
+    fn residuals_and_weights(&self, boundary: &CompositeCurve2) -> (DVector<f64>, DVector<f64>);
 
     /// Given a boundary, this should return the residual for sample `sample_i`. This step is used
     /// for the numerical jacobians. It should produce values identical to the ones from
     /// `residuals_and_weights`
-    fn residual_only(&self, sample_i: usize, boundary: &Boundary2) -> f64;
+    fn residual_only(&self, sample_i: usize, boundary: &CompositeCurve2) -> f64;
 }
 
 struct BoundaryFit<'a> {
     fitting: &'a dyn BoundaryFittable,
     params: DVector<f64>,
     builder: &'a BndBuildFn,
-    current: Option<Boundary2>,
+    current: Option<CompositeCurve2>,
     residuals: Option<DVector<f64>>,
 
     /// The geometric weight of each sample, which depends on where the sample projects and so is
@@ -726,7 +726,7 @@ mod tests {
 
     /// A closed counter-clockwise unit square from (0,0) to (1,1). Boundary normals point to the
     /// right of the tangent, which for counter-clockwise winding means outward.
-    fn ccw_square() -> Boundary2 {
+    fn ccw_square() -> CompositeCurve2 {
         let mut bdata = BoundaryData2::new_closed();
         let mut cursor = bdata.get_cursor(None);
         cursor.add_seg_xy(0.0, 0.0);
@@ -743,8 +743,8 @@ mod tests {
         let outside = Point2::new(0.5, -0.25);
         let inside = Point2::new(0.5, 0.25);
 
-        let (_, m_out) = square.at_closest_to_point(&outside);
-        let (_, m_in) = square.at_closest_to_point(&inside);
+        let m_out = square.at_closest_to_point(&outside);
+        let m_in = square.at_closest_to_point(&inside);
 
         let r_out = signed_residual(&m_out, &outside);
         let r_in = signed_residual(&m_in, &inside);
@@ -778,7 +778,7 @@ mod tests {
         );
 
         for p in &samples {
-            let (_, m) = square.at_closest_to_point(p);
+            let m = square.at_closest_to_point(p);
             assert_relative_eq!(signed_residual(&m, p).abs(), dist(&m, p), epsilon = 1e-12);
         }
     }

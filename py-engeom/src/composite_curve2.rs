@@ -2,7 +2,7 @@ use crate::bounding::Aabb2;
 use crate::common::vec_dot_from_str;
 use crate::conversions::{array_to_points2, dvec_from_array, dvec_to_array, points_to_array};
 use crate::geom2::{Iso2, Line2, Point2, SurfacePoint2, Vector2};
-use engeom::geom2::BoundaryEditor;
+use engeom::geom2::{BoundaryEditor, Curve2};
 use numpy::ndarray::{Array1, Array2};
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
@@ -148,10 +148,10 @@ impl BoundaryData2 {
         self.inner.len()
     }
 
-    fn to_boundary(&self) -> PyResult<Boundary2> {
+    fn to_boundary(&self) -> PyResult<CompositeCurve2> {
         self.inner
             .try_to_boundary()
-            .map(Boundary2::from_inner)
+            .map(CompositeCurve2::from_inner)
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
@@ -169,22 +169,22 @@ impl BoundaryData2 {
 }
 
 // ================================================================================================
-// Boundary2
+// CompositeCurve2
 // ================================================================================================
 
 #[pyclass(module = "engeom.geom2")]
-pub struct Boundary2 {
-    inner: engeom::geom2::Boundary2,
+pub struct CompositeCurve2 {
+    inner: engeom::geom2::CompositeCurve2,
 }
 
-impl Boundary2 {
-    pub fn from_inner(inner: engeom::geom2::Boundary2) -> Self {
+impl CompositeCurve2 {
+    pub fn from_inner(inner: engeom::geom2::CompositeCurve2) -> Self {
         Self { inner }
     }
 }
 
 #[pymethods]
-impl Boundary2 {
+impl CompositeCurve2 {
     #[getter]
     fn is_closed(&self) -> bool {
         self.inner.is_closed()
@@ -211,16 +211,13 @@ impl Boundary2 {
     }
 
     fn at_closest_to_point(&self, point: &Point2) -> (u32, Manifold1Pos2) {
-        let (id, m) = self.inner.at_closest_to_point(point.get_inner());
+        let (id, m) = self.inner.at_closest_to_point_with_id(point.get_inner());
         (id, Manifold1Pos2::from_inner(m))
     }
 
-    fn to_points<'py>(&self, py: Python<'py>, tol: f64) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        let pts = self
-            .inner
-            .to_points(tol)
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        Ok(points_to_array(&pts).into_pyarray(py))
+    fn to_points<'py>(&self, py: Python<'py>, tol: f64) -> Bound<'py, PyArray2<f64>> {
+        let pts = self.inner.to_points(tol);
+        points_to_array(&pts).into_pyarray(py)
     }
 
     #[getter]
@@ -259,7 +256,7 @@ impl Boundary2 {
 
     fn __repr__(&self) -> String {
         format!(
-            "<Boundary2 l={} ({})>",
+            "<CompositeCurve2 l={} ({})>",
             self.inner.length(),
             if self.inner.is_closed() {
                 "closed"

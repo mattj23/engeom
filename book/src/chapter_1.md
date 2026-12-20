@@ -31,7 +31,7 @@ The library is organized around several interconnected domains:
 - Levenberg-Marquardt best-fit and rigid-body alignment
 
 **2D Geometry**
-- Points, vectors, surface points, lines, circles, arcs, and polylines
+- Points, vectors, surface points, lines, circles, arcs, polylines, and composite curves
 - Curve fitting, alignment, and distance/angle measurement
 - Specialized tools for airfoil cross-section construction and analysis
 
@@ -61,7 +61,7 @@ The most commonly used types are re-exported directly from the crate root:
 
 ```rust
 use engeom::{Point3, Vector3, SurfacePoint3, Plane3, Mesh3};
-use engeom::{Point2, Vector2, SurfacePoint2, Circle2, Curve2};
+use engeom::{Point2, Vector2, SurfacePoint2, Circle2, Polyline2};
 ```
 
 The library builds on [nalgebra](https://docs.rs/nalgebra/latest/nalgebra/) (via the `parry` physics libraries) for its core linear

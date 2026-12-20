@@ -23,7 +23,7 @@ pytest.importorskip("pyvista")
 
 import pyvista
 
-from engeom.geom3 import (Aabb3, Circle3, Cone3, CubicSpline3, Curve3, CurveGroup3, Cylinder3,
+from engeom.geom3 import (Aabb3, Circle3, Cone3, CubicSpline3, Polyline3, CurveGroup3, Cylinder3,
                           Iso3, Line3, Mesh3, Plane3, Point3, PointCloud3, Segment3, Sphere3,
                           SurfacePoint3, SvdBasis3, Vector3)
 from engeom.metrology import Distance3
@@ -58,8 +58,8 @@ def a_mesh() -> Mesh3:
     return Mesh3.create_box(2.0, 3.0, 4.0, True)
 
 
-def a_curve() -> Curve3:
-    return Curve3(numpy.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]]), tol=1e-6)
+def a_curve() -> Polyline3:
+    return Polyline3(numpy.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]]), tol=1e-6)
 
 
 def a_cloud(normals: bool = False, colors: bool = False) -> PointCloud3:

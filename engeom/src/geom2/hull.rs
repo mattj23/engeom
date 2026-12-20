@@ -623,7 +623,7 @@ mod tests {
     //
     // `convex_hull_2d` is a direct wrapper around the underlying library's hull, whose indices it
     // documents as counter-clockwise. Two consumers read that winding rather than just the set of
-    // points: `point_order_direction` below, and the copy of its logic in `Curve2::from_points_ccw`,
+    // points: `point_order_direction` below, and the copy of its logic in `Polyline2::from_points_ccw`,
     // both of which decide a sequence's direction by summing the signs of consecutive hull index
     // differences, and `BallPivotStart::StartOnConvex`, which rotates the first hull edge by a
     // quarter turn to get a direction pointing out of the hull. A hull returned the other way

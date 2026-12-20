@@ -1,10 +1,10 @@
 mod airfoil2;
 mod align2;
 mod align3;
-mod boundary2;
 mod bounding;
 mod camera;
 mod common;
+mod composite_curve2;
 mod conversions;
 mod geom2;
 mod geom3;
@@ -58,17 +58,20 @@ fn register_geom2(parent_module: &Bound<'_, PyModule>) -> PyResult<()> {
     child.add_function(wrap_pyfunction!(geom2::convex_hull_idx, &child)?)?;
 
     // Curves and other complex geometries
-    child.add_class::<geom2::Curve2>()?;
+    child.add_class::<geom2::Polyline2>()?;
     child.add_class::<geom2::CurveStation2>()?;
     child.add_class::<geom2::CurveGroup2>()?;
 
     // Boundary geometry
-    child.add_class::<boundary2::Manifold1Pos2>()?;
-    child.add_class::<boundary2::BoundaryData2>()?;
-    child.add_class::<boundary2::Boundary2>()?;
-    child.add_function(wrap_pyfunction!(boundary2::fit_boundary_to_points, &child)?)?;
+    child.add_class::<composite_curve2::Manifold1Pos2>()?;
+    child.add_class::<composite_curve2::BoundaryData2>()?;
+    child.add_class::<composite_curve2::CompositeCurve2>()?;
     child.add_function(wrap_pyfunction!(
-        boundary2::fit_boundary_to_surface_points,
+        composite_curve2::fit_boundary_to_points,
+        &child
+    )?)?;
+    child.add_function(wrap_pyfunction!(
+        composite_curve2::fit_boundary_to_surface_points,
         &child
     )?)?;
 
@@ -114,7 +117,7 @@ fn register_geom3(parent_module: &Bound<'_, PyModule>) -> PyResult<()> {
     child.add_class::<half_edge3::BestEffortOpts>()?;
     child.add_class::<half_edge3::DecimateReport>()?;
     child.add_class::<half_edge3::DecimateStats>()?;
-    child.add_class::<geom3::Curve3>()?;
+    child.add_class::<geom3::Polyline3>()?;
     child.add_class::<geom3::CurveStation3>()?;
     child.add_class::<geom3::CurveGroup3>()?;
     child.add_class::<geom3::PlanarMap>()?;

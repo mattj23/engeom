@@ -19,7 +19,7 @@ One of the things I struggled the most with while writing and using the library 
 
 For now, these are the guidelines for user-facing structs that represent some conceptual entity (geometric primitives, for example):
 
-- Shorter names are better, but they should accurately represent the concept. An example of where I _failed_ at this was the `Curve2`/`Curve3` entities, which should probably have names that reference that they are polylines, not curves.
+- Shorter names are better, but they should accurately represent the concept. An example of where I _failed_ at this was the `Curve2`/`Curve3` entities: both are polylines, and both wore the name of the general category that a polyline is only one kind of. They are now `Polyline2` and `Polyline3`. `Curve2` is the name of the category itself, now a trait that `Segment2`, `Arc2`, `Circle2`, the polyline and the composite curve all implement; `Curve3` is left free for its 3D peer, which waits on a second 3D curve kind to make a trait worth having. See `CURVE_TAXONOMY.md` for the taxonomy and the ISO 10303-42 framing it follows.
 - If it is possible that a similar concept exists in a different number of dimensions, use the suffix `2` or `3` in the entity name, _even if `engeom` does not implement a version for the other dimension_.  Only entities that are conceptually identical across dimensions _or_ are a generic implementation from which the 2D/3D versions are derived should be named without a dimension number suffix.
 
 > [!NOTE]
@@ -181,7 +181,7 @@ That first check only compares names appearing on two or more types, which is ho
 
 | Kept a method | Why |
 |---|---|
-| `Curve2/3.at_front`, `at_back`, `Boundary2.at_start`, `at_end` | the rest of the `at_` family takes arguments, and splitting it would read worse than either extreme |
+| `Polyline2/3.at_front`, `at_back`, `CompositeCurve2.at_start`, `at_end` | the rest of the `at_` family takes arguments, and splitting it would read worse than either extreme |
 | `CubicSpline2/3.arc_length` | Gauss-Legendre quadrature, not a stored value |
 | `Iso2.flipped`, `Iso3.flipped_around_*`, `Circle3/Plane3.normal_reversed` | bare past-participles returning a modified copy |
 | `Iso2/3.inverse` | a derived transform rather than state, and the two dimensions agree |
@@ -208,7 +208,9 @@ These conventions came out of the matplotlib overhaul (August 2026), and the PyV
 - **Names are singular and take varargs.** Use `draw_circle(*circles)`, not `draw_circles`. This avoids per-method judgment while allowing the common `draw_circle(c)` call to read naturally. Drawing nothing returns an empty list rather than raising, so a computed and possibly empty collection needs no special case at the call site.
 
 > [!NOTE]
-> **Known exception: `draw_normals`.** It's plural because the varargs are *sources* (curves or boundaries) and the entities drawn are the normals sampled along them; one call on one source draws `count` arrows. The name describes what lands on the plot, which is the thing the user is looking for in autocomplete. `draw_point` is a different sort of exception: it's singular and varargs per the rule, but additionally accepts a single `(n, 2)` array, since that's the form the rest of the library hands point sets back in. The two are told apart by `numpy.ndim`, which reports 0 for an `engeom` primitive, 1 for a loose coordinate, and 2 for an array.
+> **Known exception: `draw_normals`.** It's plural because the varargs are *sources* (curves of either kind) and the entities drawn are the normals sampled along them; one call on one source draws `count` arrows. The name describes what lands on the plot, which is the thing the user is looking for in autocomplete. `draw_point` is a different sort of exception: it's singular and varargs per the rule, but additionally accepts a single `(n, 2)` array, since that's the form the rest of the library hands point sets back in. The two are told apart by `numpy.ndim`, which reports 0 for an `engeom` primitive, 1 for a loose coordinate, and 2 for an array.
+
+- **One method per category, not per concrete type.** `draw_curve` takes a `Polyline2` or a `CompositeCurve2`, in any mixture, because both are curves and all the helper wants from either is points. There was a separate `draw_boundary` for the second of them, which left a caller holding one of each making two calls to draw one picture, in two colors from the cycle. Where a method needs no more than the category promises, it takes the category; where it needs something only one type has, it says so in the signature. `_coerce.curve_points2` is where the two kinds are told apart, once, for every backend.
 
 > [!NOTE]
 > **Known exceptions on the PyVista side: `draw_mesh` and `draw_point_cloud`.** Both take one entity rather than varargs, because their `scalars`, `highlight` and `use_colors` arguments describe that one entity's per-point or per-face data and could not be shared across several. `draw_point` is singular-with-varargs but returns a single actor, since every point given goes into one, and it also accepts an `(n, 3)` array or a `PointCloud3` for the same reason its matplotlib counterpart accepts an array.

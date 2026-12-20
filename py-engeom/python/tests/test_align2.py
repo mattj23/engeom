@@ -15,7 +15,7 @@ from engeom.align2 import (
     points_to_group,
     points_to_cloud,
 )
-from engeom.geom2 import Curve2, CurveGroup2, Iso2
+from engeom.geom2 import Polyline2, CurveGroup2, Iso2
 
 
 def rect_points(x0=-5.0, y0=-3.0, x1=5.0, y1=3.0) -> numpy.ndarray:
@@ -25,11 +25,11 @@ def rect_points(x0=-5.0, y0=-3.0, x1=5.0, y1=3.0) -> numpy.ndarray:
     )
 
 
-def rect_curve() -> Curve2:
-    return Curve2(rect_points(), tol=1e-8)
+def rect_curve() -> Polyline2:
+    return Polyline2(rect_points(), tol=1e-8)
 
 
-def sampled(curve: Curve2, spacing: float = 0.25) -> numpy.ndarray:
+def sampled(curve: Polyline2, spacing: float = 0.25) -> numpy.ndarray:
     """Points walked around a curve at a uniform arc length spacing."""
     n = int(curve.length / spacing)
     return numpy.array(
@@ -136,8 +136,8 @@ class TestPointsToCurve:
 
 class TestPointsToGroup:
     def test_a_two_member_body_is_recovered(self):
-        left = Curve2(rect_points(-8.0, -2.0, -3.0, 2.0), tol=1e-8)
-        right = Curve2(rect_points(3.0, -2.0, 8.0, 2.0), tol=1e-8)
+        left = Polyline2(rect_points(-8.0, -2.0, -3.0, 2.0), tol=1e-8)
+        right = Polyline2(rect_points(3.0, -2.0, 8.0, 2.0), tol=1e-8)
         group = CurveGroup2([left, right])
 
         pts = numpy.vstack([sampled(left), sampled(right)])

@@ -1,6 +1,6 @@
 from _common import DATA_DIR
 from engeom.airfoil2 import AfGeometry, OrientFwdAft, OrientUpperLower
-from engeom.geom2 import Curve2
+from engeom.geom2 import Polyline2
 from engeom.plot.matplotlib import AxesHelper
 from matplotlib.pyplot import Axes, Figure, figure, show
 
@@ -18,7 +18,7 @@ def main():
     # This is a sample airfoil cross-section from a small metal hot section blade I bought on ebay some years ago. The
     # original data is from a scan of the blade on a Zeiss (formerly GOM) ATOS 5 3D scanner, and the cross-section was
     # taken after some mesh smoothing and error handling. Units are in millimeters.
-    section = Curve2.load_tccurve2(DATA_DIR / "airfoil-0.tccurve2")
+    section = Polyline2.load_tccurve2(DATA_DIR / "airfoil-0.tccurve2")
 
     # We're going to establish the baseline airfoil geometry (mean camber line, upper/lower surfaces, and
     # leading/trailing points and geometries) purely from the geometry, since I do not have a CAD model for this part.

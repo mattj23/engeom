@@ -4,7 +4,7 @@ use crate::AngleDir::Ccw;
 use crate::airfoil2::SectionInput;
 use crate::common::{Averager, dist, mid_point};
 use crate::geom2::{LineOps2, rot90};
-use crate::{AngleDir, Circle2, Curve2, Line2, Point2, Result, SurfacePoint2, Vector2};
+use crate::{AngleDir, Circle2, Line2, Point2, Polyline2, Result, SurfacePoint2, Vector2};
 use serde::{Deserialize, Serialize};
 use std::ops::Index;
 
@@ -179,12 +179,12 @@ impl InscribedVec {
             .unwrap_or(0)
     }
 
-    /// Build a `Curve2` through the centers of the inscribed circles in their stored order,
+    /// Build a `Polyline2` through the centers of the inscribed circles in their stored order,
     /// approximating the mean camber line. `curve_tol` is the simplification/snap tolerance used
     /// by the curve constructor.
-    pub fn camber_curve(&self, curve_tol: f64) -> Result<Curve2> {
+    pub fn camber_curve(&self, curve_tol: f64) -> Result<Polyline2> {
         let centers = self.items.iter().map(|i| i.c.center).collect::<Vec<_>>();
-        Curve2::from_points(&centers, curve_tol, false)
+        Polyline2::from_points(&centers, curve_tol, false)
     }
 
     /// Returns references to the first and last inscribed circles, or an error if the collection

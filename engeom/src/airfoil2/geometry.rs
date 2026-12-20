@@ -13,10 +13,10 @@ use crate::airfoil2::{
     AfEdge, AfEdgeGeometry, AfEdgeSearch, AfGeometry, OrientFwdAft, OrientUpperLower, SectionInput,
 };
 use crate::geom2::LineOps2;
-use crate::{AngleDir, Curve2, Point2, Result};
+use crate::{AngleDir, Point2, Polyline2, Result};
 
 pub fn geometry_only_analysis(
-    section: &Curve2,
+    section: &Polyline2,
     general_tol: f64,
     fwd_aft: OrientFwdAft,
     upper_lower: OrientUpperLower,
@@ -55,9 +55,9 @@ pub fn geometry_only_analysis(
 fn split_sides(
     leading: AfEdge,
     trailing: AfEdge,
-    section: &Curve2,
+    section: &Polyline2,
     oriented: &[Inscribed],
-) -> Result<(Curve2, Curve2)> {
+) -> Result<(Polyline2, Polyline2)> {
     // Now we split the two sides
     let (side0, side1) = match (leading.geometry, trailing.geometry) {
         (AfEdgeGeometry::Open, AfEdgeGeometry::Open) => {
@@ -116,13 +116,13 @@ fn make_camber_curve(
     te_point: Point2,
     oriented_circles: &[Inscribed],
     tol: f64,
-) -> Result<Curve2> {
+) -> Result<Polyline2> {
     let mut points = vec![le_point];
     for c in oriented_circles.iter() {
         points.push(c.center());
     }
     points.push(te_point);
-    Curve2::from_points(&points, tol, false)
+    Polyline2::from_points(&points, tol, false)
 }
 
 fn run_edge_fit(
@@ -244,12 +244,12 @@ mod tests {
     use crate::tests::airfoil_curve;
     use approx::assert_relative_eq;
 
-    fn af_curve_known_ccw() -> Curve2 {
+    fn af_curve_known_ccw() -> Polyline2 {
         let donor = airfoil_curve();
-        Curve2::from_points_ccw(donor.points(), donor.tol(), true).unwrap()
+        Polyline2::from_points_ccw(donor.points(), donor.tol(), true).unwrap()
     }
 
-    fn basic_geom(section: &Curve2) -> Result<(Vec<Inscribed>, AfEdge, AfEdge)> {
+    fn basic_geom(section: &Polyline2) -> Result<(Vec<Inscribed>, AfEdge, AfEdge)> {
         let input = SectionInput::new(section, 1e-3);
         let unoriented = extract_inscribed_circles(&input)?;
         let partial = OrientFwdAft::TmaxFwd.apply(unoriented)?;
@@ -261,7 +261,11 @@ mod tests {
         Ok((oriented, leading, trailing))
     }
 
-    fn verify_upper_lower(upper: &Curve2, lower: &Curve2, expected: &Curve2) -> Result<()> {
+    fn verify_upper_lower(
+        upper: &Polyline2,
+        lower: &Polyline2,
+        expected: &Polyline2,
+    ) -> Result<()> {
         for p in upper.points() {
             let local = upper.at_closest_to_point(p);
             let check = expected.at_closest_to_point(p);
@@ -323,7 +327,7 @@ mod tests {
     /// on either side of its trailing edge point. The vertices are re-ordered to start just past
     /// the trailing edge and wrap all the way around, so the two ends of the resulting open curve
     /// are the two lips of the gap.
-    fn open_at_trailing_edge(gap: f64) -> Result<Curve2> {
+    fn open_at_trailing_edge(gap: f64) -> Result<Polyline2> {
         let closed = af_curve_known_ccw();
         let full = AfGeometry::try_from_geometric_analysis(
             &closed,
@@ -355,10 +359,10 @@ mod tests {
             .map(|(_, p)| *p)
             .collect::<Vec<_>>();
 
-        Curve2::from_points(&points, closed.tol(), false)
+        Polyline2::from_points(&points, closed.tol(), false)
     }
 
-    fn analyze_auto(section: &Curve2) -> Result<AfGeometry> {
+    fn analyze_auto(section: &Polyline2) -> Result<AfGeometry> {
         AfGeometry::try_from_geometric_analysis(
             section,
             1e-3,

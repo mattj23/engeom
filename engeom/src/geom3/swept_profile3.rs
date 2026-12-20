@@ -3,47 +3,47 @@ use std::f64::consts::TAU;
 use crate::common::arc_segments_for_tol;
 use crate::common::transform_points;
 use crate::common::triangulation::ParallelBuilder;
-use crate::geom2::Boundary2;
+use crate::geom2::{CompositeCurve2, Curve2};
 use crate::geom3::IsoExtensions3;
 use crate::geom3::align3::{AlignSurfMatch3, SurfaceTarget3};
 use crate::{Iso3, Mesh3, Point2, Point3, Result, To2D, To3D, UnitVec3, Vector3};
 
-/// An `ExtrudedBoundary3` is a means of representing a surface in 3D space using a 2D [`Boundary2`]
-/// entity and an arbitrary 3D position, direction, and length. The surface is the set of all points
-/// which the boundary passes through in an imaginary sweep of the given length and in the
-/// specified direction.
-pub struct ExtrudedBoundary3 {
-    /// A boundary in the X-Y plane which is the basis of the sweep. It does not matter if the
-    /// boundary is closed or open.
-    shape: Boundary2,
+/// An `ExtrudedProfile3` is a means of representing a surface in 3D space using a 2D
+/// [`CompositeCurve2`] entity and an arbitrary 3D position, direction, and length. The surface is
+/// the set of all points which the profile passes through in an imaginary sweep of the given
+/// length and in the specified direction.
+pub struct ExtrudedProfile3 {
+    /// A profile in the X-Y plane which is the basis of the sweep. It does not matter if the
+    /// profile is closed or open.
+    shape: CompositeCurve2,
 
-    /// A transformation that brings the X-Y boundary to an arbitrary position in 3D space.
+    /// A transformation that brings the X-Y profile to an arbitrary position in 3D space.
     start: Iso3,
 
     /// The inverse of the start isometry
     start_inv: Iso3,
 
-    /// The length that the boundary is extruded along the `start` isometry's Z axis in the 3D
+    /// The length that the profile is extruded along the `start` isometry's Z axis in the 3D
     /// world coordinates.
     length: f64,
 }
 
-impl ExtrudedBoundary3 {
-    /// Create a surface representation consisting of a boundary (defined in the 2D, X-Y plane)
+impl ExtrudedProfile3 {
+    /// Create a surface representation consisting of a profile (defined in the 2D, X-Y plane)
     /// transformed to a given position and orientation in 3D space, and then swept along by a
     /// given length.
     ///
     /// # Arguments
     ///
-    /// * `shape`: the 2d boundary, defined in the X-Y plane
-    /// * `start`: an isometry to transform the 2D boundary to the starting position and orientation
-    ///   in 3D space. The boundary will be swept along the positive Z direction of this starting
+    /// * `shape`: the 2d profile, defined in the X-Y plane
+    /// * `start`: an isometry to transform the 2D profile to the starting position and orientation
+    ///   in 3D space. The profile will be swept along the positive Z direction of this starting
     ///   isometry.
     /// * `length`: the distance along the `start` argument's positive Z direction to sweep the
-    ///   boundary. The boundary will exist between 0.0 and `length`.
+    ///   profile. The profile will exist between 0.0 and `length`.
     ///
-    /// returns: ExtrudedBoundary3
-    pub fn new(shape: Boundary2, start: Iso3, length: f64) -> Self {
+    /// returns: ExtrudedProfile3
+    pub fn new(shape: CompositeCurve2, start: Iso3, length: f64) -> Self {
         let start_inv = start.inverse();
         Self {
             shape,
@@ -54,7 +54,7 @@ impl ExtrudedBoundary3 {
     }
 
     pub fn to_mesh(&self, tol: f64) -> Result<Mesh3> {
-        let points = self.shape.to_points(tol)?.to_3d();
+        let points = self.shape.to_points(tol).to_3d();
         let mut builder = ParallelBuilder::new(points.len(), false);
 
         let p0 = transform_points(&points, &self.start);
@@ -75,20 +75,20 @@ impl ExtrudedBoundary3 {
     }
 }
 
-impl SurfaceTarget3 for ExtrudedBoundary3 {
+impl SurfaceTarget3 for ExtrudedProfile3 {
     fn find_align_match(&self, p: &Point3) -> AlignSurfMatch3 {
         // First we want to bring the test point into the local coordinates of the start isometry
-        // so we can work with the 2D boundary.
+        // so we can work with the 2D profile.
         let lp3 = self.start_inv * p;
         let lp2 = lp3.to_2d();
 
-        // Now we get the closest point on the boundary and create the local 3d point and normal
-        let (_, m) = self.shape.at_closest_to_point(&lp2);
+        // Now we get the closest point on the profile and create the local 3d point and normal
+        let m = self.shape.at_closest_to_point(&lp2);
         let lc3 = Point3::new(m.point.x, m.point.y, lp3.z);
         let ln3 = UnitVec3::new_normalize(m.normal.into_inner().to_3d());
 
-        // Now we figure out if we're off the boundary by either missing the z interval or by
-        // projecting onto a boundary end.
+        // Now we figure out if we're off the profile by either missing the z interval or by
+        // projecting onto a profile end.
         let is_off = lp3.z < 0.0
             || lp3.z > self.length
             || (!self.shape.is_closed()
@@ -98,20 +98,20 @@ impl SurfaceTarget3 for ExtrudedBoundary3 {
     }
 }
 
-/// A `RevolvedBoundary3` is a means of representing a surface in 3D space using a 2D [`Boundary2`]
-/// entity and an arbitrary 3D position, orientation, and sweep angle.  The boundary is defined in
+/// A `RevolvedProfile3` is a means of representing a surface in 3D space using a 2D [`CompositeCurve2`]
+/// entity and an arbitrary 3D position, orientation, and sweep angle.  The profile is defined in
 /// the 2D X-Y plane, and transformed to 3D space by the `start` isometry. There it is rotated
 /// around the `start` isometry's Y axis, which is the equivalent of the Y axis in the original
-/// 2D boundary definition.  It is rotated by angle `theta`.
-pub struct RevolvedBoundary3 {
-    shape: Boundary2,
+/// 2D profile definition.  It is rotated by angle `theta`.
+pub struct RevolvedProfile3 {
+    shape: CompositeCurve2,
     start: Iso3,
     start_inv: Iso3,
     theta: f64,
 }
 
-impl RevolvedBoundary3 {
-    /// Create a surface representation consisting of a boundary (defined in the 2D, X-Y plane)
+impl RevolvedProfile3 {
+    /// Create a surface representation consisting of a profile (defined in the 2D, X-Y plane)
     /// transformed to a given position and orientation in 3D space, and then revolved around the
     /// Y axis of the `start` isometry by a given angle.
     ///
@@ -120,14 +120,14 @@ impl RevolvedBoundary3 {
     ///
     /// # Arguments
     ///
-    /// * `shape`: the 2D boundary profile, defined in the X-Y plane
-    /// * `start`: an isometry to transform the 2D boundary to a starting position and orientation
+    /// * `shape`: the 2D profile, defined in the X-Y plane
+    /// * `start`: an isometry to transform the 2D profile to a starting position and orientation
     ///   in 3D space. The profile will be revolved around the positive Y axis of this isometry.
-    /// * `theta`: the angle in radians to sweep the boundary around the Y axis, starting from
-    ///   angle 0. The boundary will exist between 0.0 and `theta`.
+    /// * `theta`: the angle in radians to sweep the profile around the Y axis, starting from
+    ///   angle 0. The profile will exist between 0.0 and `theta`.
     ///
-    /// returns: RevolvedBoundary3
-    pub fn new(shape: Boundary2, start: Iso3, theta: f64) -> Self {
+    /// returns: RevolvedProfile3
+    pub fn new(shape: CompositeCurve2, start: Iso3, theta: f64) -> Self {
         let theta = if theta.abs() > TAU {
             TAU * theta.signum()
         } else {
@@ -154,17 +154,17 @@ impl RevolvedBoundary3 {
     ///
     /// * `tol`: the maximum allowed chordal deviation, which must be positive and finite
     ///
-    /// returns: `Result<Mesh3>`, failing if the boundary produced no points, if the profile lies
+    /// returns: `Result<Mesh3>`, failing if the profile produced no points, if the profile lies
     /// entirely on the axis of revolution, or if `tol` is invalid
     pub fn to_mesh(&self, tol: f64) -> Result<Mesh3> {
-        let points = self.shape.to_points(tol)?.to_3d();
+        let points = self.shape.to_points(tol).to_3d();
 
         // Find the largest radius
         let r_max = points
             .iter()
             .map(|p| p.x.abs())
             .max_by(|a, b| a.partial_cmp(b).unwrap())
-            .ok_or("Boundary has no points".to_string())?;
+            .ok_or("Profile has no points".to_string())?;
 
         // The sign of `theta` determines the sweep direction, while its magnitude determines the
         // number of steps.
@@ -194,7 +194,7 @@ impl RevolvedBoundary3 {
     }
 }
 
-impl SurfaceTarget3 for RevolvedBoundary3 {
+impl SurfaceTarget3 for RevolvedProfile3 {
     fn find_align_match(&self, p: &Point3) -> AlignSurfMatch3 {
         // Transform to local coordinates where the rotation axis is Y and the profile starts
         // in the X-Y half-plane (positive X)
@@ -204,9 +204,9 @@ impl SurfaceTarget3 for RevolvedBoundary3 {
         let r = lp3.x.hypot(lp3.z);
         let phi = f64::atan2(lp3.z, lp3.x).rem_euclid(TAU);
 
-        // Query the 2D profile boundary with (radius, axial) coordinates
+        // Query the 2D profile with (radius, axial) coordinates
         let lp2 = Point2::new(r, lp3.y);
-        let (_, m) = self.shape.at_closest_to_point(&lp2);
+        let m = self.shape.at_closest_to_point(&lp2);
 
         // Reconstruct the 3D closest point and surface normal at the same azimuthal angle
         let (cos_phi, sin_phi) = (phi.cos(), phi.sin());
@@ -233,12 +233,12 @@ mod tests {
     use crate::geom2::{BoundaryData2, BoundaryEditor};
     use approx::assert_relative_eq;
 
-    fn open_extruded() -> ExtrudedBoundary3 {
+    fn open_extruded() -> ExtrudedProfile3 {
         let mut data = BoundaryData2::new_open_xy(1.0, 0.0);
         data.add_seg_xy(0.0, 0.0);
         data.add_seg_xy(0.0, 1.0);
         let b = data.try_to_boundary().unwrap();
-        ExtrudedBoundary3::new(b, Iso3::identity(), 1.0)
+        ExtrudedProfile3::new(b, Iso3::identity(), 1.0)
     }
 
     fn p(x: f64, y: f64, z: f64) -> Point3 {
@@ -247,7 +247,7 @@ mod tests {
 
     /// A straight profile at a constant distance of two units from the axis, so revolving it
     /// produces a cylinder with radius 2.
-    fn straight_profile() -> Boundary2 {
+    fn straight_profile() -> CompositeCurve2 {
         let mut data = BoundaryData2::new_open_xy(2.0, -1.0);
         data.add_seg_xy(2.0, 1.0);
         data.try_to_boundary().unwrap()
@@ -265,8 +265,7 @@ mod tests {
     fn a_revolve_holds_the_chordal_tolerance() -> Result<()> {
         let tol = 0.01;
         let radius = 2.0;
-        let mesh =
-            RevolvedBoundary3::new(straight_profile(), Iso3::identity(), TAU).to_mesh(tol)?;
+        let mesh = RevolvedProfile3::new(straight_profile(), Iso3::identity(), TAU).to_mesh(tol)?;
 
         for f in mesh.faces() {
             let a = mesh.points()[f[0] as usize];
@@ -290,7 +289,7 @@ mod tests {
     #[test]
     fn a_revolve_never_gets_fewer_than_eight_steps() -> Result<()> {
         let mesh =
-            RevolvedBoundary3::new(straight_profile(), Iso3::identity(), TAU).to_mesh(10.0)?;
+            RevolvedProfile3::new(straight_profile(), Iso3::identity(), TAU).to_mesh(10.0)?;
 
         let mut angles = mesh.points().iter().map(sweep_angle).collect::<Vec<_>>();
         angles.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -307,7 +306,7 @@ mod tests {
     /// then a silently malformed mesh.
     #[test]
     fn a_revolve_rejects_an_invalid_tolerance() {
-        let target = RevolvedBoundary3::new(straight_profile(), Iso3::identity(), TAU);
+        let target = RevolvedProfile3::new(straight_profile(), Iso3::identity(), TAU);
         assert!(target.to_mesh(0.0).is_err());
         assert!(target.to_mesh(-1.0).is_err());
     }
@@ -354,7 +353,7 @@ mod tests {
             data.add_seg_xy(0.0, 0.0);
             data.add_seg_xy(0.0, 1.0);
             let b = data.try_to_boundary().unwrap();
-            let target = ExtrudedBoundary3::new(b, iso, 1.0);
+            let target = ExtrudedProfile3::new(b, iso, 1.0);
 
             for (t, e, n) in pairs.iter() {
                 let t = iso * Point3::from(*t);
@@ -373,11 +372,11 @@ mod tests {
 
     // Profile: open segment from (1,0) to (1,1) in 2D, a cylindrical surface at radius 1,
     // height 0..1, revolved by the given theta around the Y axis.
-    fn open_revolved(theta: f64) -> RevolvedBoundary3 {
+    fn open_revolved(theta: f64) -> RevolvedProfile3 {
         let mut data = BoundaryData2::new_open_xy(1.0, 0.0);
         data.add_seg_xy(1.0, 1.0);
         let b = data.try_to_boundary().unwrap();
-        RevolvedBoundary3::new(b, Iso3::identity(), theta)
+        RevolvedProfile3::new(b, Iso3::identity(), theta)
     }
 
     #[test]
@@ -445,7 +444,7 @@ mod tests {
             let mut data = BoundaryData2::new_open_xy(1.0, 0.0);
             data.add_seg_xy(1.0, 1.0);
             let b = data.try_to_boundary().unwrap();
-            let target = RevolvedBoundary3::new(b, iso, TAU);
+            let target = RevolvedProfile3::new(b, iso, TAU);
 
             for (t, e, n) in pairs.iter() {
                 let t = iso * Point3::from(*t);

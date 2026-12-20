@@ -104,7 +104,7 @@ mod tests {
     use super::*;
     use crate::geom2::align2::{AlignOrigin2, AlignStorage2, AlignSurfMatch2};
     use crate::na::Matrix3;
-    use crate::{Curve2, Iso2, UnitVec2, Vector2};
+    use crate::{Iso2, Polyline2, UnitVec2, Vector2};
     use approx::assert_relative_eq;
 
     /// A flat target along `y = 0`, so every match reports the same upward normal. Its
@@ -129,15 +129,15 @@ mod tests {
 
     /// A closed counter-clockwise rectangle 10 by 5, centered on the origin. Being closed, it
     /// constrains every degree of freedom.
-    fn rect_curve() -> Curve2 {
+    fn rect_curve() -> Polyline2 {
         let points =
             [(-5.0, -2.5), (5.0, -2.5), (5.0, 2.5), (-5.0, 2.5)].map(|(x, y)| Point2::new(x, y));
-        Curve2::from_points(&points, 1e-8, true).unwrap()
+        Polyline2::from_points(&points, 1e-8, true).unwrap()
     }
 
     /// Points walked around the rectangle at a uniform arc length spacing. The perimeter is 30,
     /// so a spacing of 0.3 gives 100 of them, and the first twenty all sit on the bottom edge.
-    fn rect_points(curve: &Curve2) -> Vec<Point2> {
+    fn rect_points(curve: &Polyline2) -> Vec<Point2> {
         let spacing = 0.3;
         let n = (curve.length() / spacing).floor() as usize;
         (0..n)

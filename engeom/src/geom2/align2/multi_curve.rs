@@ -702,7 +702,7 @@ fn correspondence_matrix(
 mod tests {
     use super::*;
     use crate::common::random_geometry::RandomGeometry2;
-    use crate::geom2::{Curve2, CurveGroup2, Iso2};
+    use crate::geom2::{CurveGroup2, Iso2, Polyline2};
     use approx::assert_relative_eq;
     use std::f64::consts::{PI, TAU};
 
@@ -717,21 +717,21 @@ mod tests {
 
     /// A closed counter-clockwise rectangle 10 by 6, centered on the origin, so its normals point
     /// outward. Its corners sit at arc lengths 0, 10, 16 and 26 out of a perimeter of 32.
-    fn rect_curve() -> Curve2 {
+    fn rect_curve() -> Polyline2 {
         let points =
             [(-5.0, -3.0), (5.0, -3.0), (5.0, 3.0), (-5.0, 3.0)].map(|(x, y)| Point2::new(x, y));
-        Curve2::from_points(&points, 1e-8, true).unwrap()
+        Polyline2::from_points(&points, 1e-8, true).unwrap()
     }
 
     /// A straight open segment along the x axis, from `x0` to `x1`.
-    fn segment_curve(x0: f64, x1: f64) -> Curve2 {
-        Curve2::from_points(&[Point2::new(x0, 0.0), Point2::new(x1, 0.0)], 1e-8, false).unwrap()
+    fn segment_curve(x0: f64, x1: f64) -> Polyline2 {
+        Polyline2::from_points(&[Point2::new(x0, 0.0), Point2::new(x1, 0.0)], 1e-8, false).unwrap()
     }
 
     /// Correspondences from every curve onto the one before it, sampled at a uniform arc length
     /// spacing. The half-spacing offset keeps samples off the corners, where the normal of a
     /// polyline is ambiguous.
-    fn chain_points(curves: &[Curve2], spacing: f64) -> Vec<CurveAlignPoint> {
+    fn chain_points(curves: &[Polyline2], spacing: f64) -> Vec<CurveAlignPoint> {
         let mut points = Vec::new();
         for (i, curve) in curves.iter().enumerate().skip(1) {
             let n = (curve.length() / spacing).floor() as usize;
@@ -747,8 +747,8 @@ mod tests {
     }
 
     /// A straight open segment along the y axis at `x`, from `y0` to `y1`.
-    fn vertical_segment(x: f64, y0: f64, y1: f64) -> Curve2 {
-        Curve2::from_points(&[Point2::new(x, y0), Point2::new(x, y1)], 1e-8, false).unwrap()
+    fn vertical_segment(x: f64, y0: f64, y1: f64) -> Polyline2 {
+        Polyline2::from_points(&[Point2::new(x, y0), Point2::new(x, y1)], 1e-8, false).unwrap()
     }
 
     /// A closed circle of 64 segments, which turns gently everywhere and so has no corners for
@@ -757,7 +757,7 @@ mod tests {
     /// Note that it is not a stand-in for a rotationally symmetric body: the facets of a 64-gon
     /// give a rotation of a fraction of a degree a real signal to work against, so a lone circle
     /// does pin down its own orientation here.
-    fn circle_curve(cx: f64, cy: f64, r: f64) -> Curve2 {
+    fn circle_curve(cx: f64, cy: f64, r: f64) -> Polyline2 {
         const N: usize = 64;
         let points = (0..N)
             .map(|i| {
@@ -765,7 +765,7 @@ mod tests {
                 Point2::new(cx + r * a.cos(), cy + r * a.sin())
             })
             .collect::<Vec<_>>();
-        Curve2::from_points(&points, 1e-8, true).unwrap()
+        Polyline2::from_points(&points, 1e-8, true).unwrap()
     }
 
     /// A body of two circles ten units apart, centered on the origin as a whole.
@@ -784,7 +784,7 @@ mod tests {
 
     /// Wraps each fixture curve as a body of one, which is how the pre-group tests exercise the
     /// solver. Multi-member bodies build their own groups.
-    fn groups_of_one(curves: &[Curve2]) -> Vec<CurveGroup2> {
+    fn groups_of_one(curves: &[Polyline2]) -> Vec<CurveGroup2> {
         curves.iter().cloned().map(CurveGroup2::from).collect()
     }
 

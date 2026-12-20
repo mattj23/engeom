@@ -13,7 +13,7 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Ellipse, Polygon
 
 from engeom.geom2 import Point2, Vector2
-from engeom.geom3 import Aabb3, Circle3, Curve3, Iso3, Line3, Mesh3, Plane3, Point3, PointCloud3, Vector3
+from engeom.geom3 import Aabb3, Circle3, Polyline3, Iso3, Line3, Mesh3, Plane3, Point3, PointCloud3, Vector3
 from engeom.metrology import Distance2, Distance3
 
 from .._common import LabelPlace, plane_basis
@@ -107,7 +107,7 @@ class ViewPort3:
         return self.helper.ax.plot([p0.x, p1.x], [p0.y, p1.y], color=color, linewidth=linewidth,
                                    linestyle=linestyle, alpha=alpha, **kwargs)[0]
 
-    def draw_curve(self, *curves: Curve3, color: str | None = None, linewidth: float | None = None,
+    def draw_curve(self, *curves: Polyline3, color: str | None = None, linewidth: float | None = None,
                    linestyle: str | None = None, alpha: float | None = None,
                    label: str | None = None, **kwargs) -> list[Line2D]:
         """

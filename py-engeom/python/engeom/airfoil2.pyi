@@ -5,7 +5,7 @@ from typing import List, Literal, Optional
 import numpy as np
 from numpy.typing import NDArray
 
-from engeom.geom2 import Circle2, Curve2, CurveStation2, Point2, SurfacePoint2, Vector2
+from engeom.geom2 import Circle2, Polyline2, CurveStation2, Point2, SurfacePoint2, Vector2
 from engeom.metrology import Distance2
 
 
@@ -148,7 +148,7 @@ class AfEdgeFit:
         ...
 
 
-def is_open_at_end(section: Curve2, tol: float, circles: List[Inscribed], at_front: bool) -> bool:
+def is_open_at_end(section: Polyline2, tol: float, circles: List[Inscribed], at_front: bool) -> bool:
     """
     Determine whether the section is open at the end being processed.
 
@@ -170,7 +170,7 @@ def is_open_at_end(section: Curve2, tol: float, circles: List[Inscribed], at_fro
     ...
 
 
-def fit_open_edge(section: Curve2, tol: float, circles: List[Inscribed], at_front: bool) -> AfEdgeFit:
+def fit_open_edge(section: Polyline2, tol: float, circles: List[Inscribed], at_front: bool) -> AfEdgeFit:
     """
     Fit an open trailing or leading edge on the airfoil section data.
 
@@ -196,7 +196,7 @@ def fit_open_edge(section: Curve2, tol: float, circles: List[Inscribed], at_fron
     ...
 
 
-def fit_square_edge(section: Curve2, tol: float, circles: List[Inscribed], at_front: bool) -> AfEdgeFit:
+def fit_square_edge(section: Polyline2, tol: float, circles: List[Inscribed], at_front: bool) -> AfEdgeFit:
     """
     Fit a square (flat) trailing or leading edge to airfoil section data.
 
@@ -213,7 +213,7 @@ def fit_square_edge(section: Curve2, tol: float, circles: List[Inscribed], at_fr
     ...
 
 
-def fit_rounded_square_edge(section: Curve2, tol: float, circles: List[Inscribed], at_front: bool) -> AfEdgeFit:
+def fit_rounded_square_edge(section: Polyline2, tol: float, circles: List[Inscribed], at_front: bool) -> AfEdgeFit:
     """
     Fit a rounded-square trailing or leading edge to airfoil section data.
 
@@ -230,7 +230,7 @@ def fit_rounded_square_edge(section: Curve2, tol: float, circles: List[Inscribed
     ...
 
 
-def fit_sharp_edge(section: Curve2, tol: float, circles: List[Inscribed], at_front: bool) -> AfEdgeFit:
+def fit_sharp_edge(section: Polyline2, tol: float, circles: List[Inscribed], at_front: bool) -> AfEdgeFit:
     """
     Fit a sharp corner trailing or leading edge to airfoil section data.
 
@@ -246,7 +246,7 @@ def fit_sharp_edge(section: Curve2, tol: float, circles: List[Inscribed], at_fro
     ...
 
 
-def fit_full_round_edge(section: Curve2, tol: float, circles: List[Inscribed], at_front: bool) -> AfEdgeFit:
+def fit_full_round_edge(section: Polyline2, tol: float, circles: List[Inscribed], at_front: bool) -> AfEdgeFit:
     """
     Fit a full-round (semicircular) trailing or leading edge to airfoil section data.
 
@@ -263,7 +263,7 @@ def fit_full_round_edge(section: Curve2, tol: float, circles: List[Inscribed], a
     ...
 
 
-def fit_blended_round_edge(section: Curve2, tol: float, circles: List[Inscribed], at_front: bool) -> AfEdgeFit:
+def fit_blended_round_edge(section: Polyline2, tol: float, circles: List[Inscribed], at_front: bool) -> AfEdgeFit:
     """
     Fit a blended-round trailing or leading edge to airfoil section data.
 
@@ -283,7 +283,7 @@ def fit_blended_round_edge(section: Curve2, tol: float, circles: List[Inscribed]
     ...
 
 
-def extract_inscribed_circles(section: Curve2, tol: float) -> List[Inscribed]:
+def extract_inscribed_circles(section: Polyline2, tol: float) -> List[Inscribed]:
     """
     Extract the unambiguous inscribed circles of an airfoil section.
 
@@ -451,7 +451,7 @@ class AfGeometry:
 
     @staticmethod
     def from_geometric_analysis(
-        section: Curve2,
+        section: Polyline2,
         general_tol: float,
         fwd_aft: OrientFwdAft,
         upper_lower: OrientUpperLower,
@@ -492,7 +492,7 @@ class AfGeometry:
         ...
 
     @property
-    def camber(self) -> Curve2:
+    def camber(self) -> Polyline2:
         """
         The mean camber line, oriented so the first point is the leading edge point and the
         last point is the trailing edge point.
@@ -500,12 +500,12 @@ class AfGeometry:
         ...
 
     @property
-    def upper(self) -> Curve2:
+    def upper(self) -> Polyline2:
         """The upper (suction) surface curve."""
         ...
 
     @property
-    def lower(self) -> Curve2:
+    def lower(self) -> Polyline2:
         """The lower (pressure) surface curve."""
         ...
 

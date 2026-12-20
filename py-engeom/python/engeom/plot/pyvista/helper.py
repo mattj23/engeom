@@ -11,7 +11,7 @@ import pyvista
 from pyvista import ColorLike
 
 from engeom.common import IndexMask
-from engeom.geom3 import Circle3, Cone3, CubicSpline3, Curve3, CurveGroup3, Cylinder3, \
+from engeom.geom3 import Circle3, Cone3, CubicSpline3, Polyline3, CurveGroup3, Cylinder3, \
     Iso3, Line3, Mesh3, Plane3, PointCloud3, Segment3, Sphere3, SurfacePoint3, SvdBasis3
 from engeom.metrology import Distance3
 
@@ -819,7 +819,7 @@ class PlotterHelper:
 
     def draw_curve(
             self,
-            *curves: Curve3 | CurveGroup3,
+            *curves: Polyline3 | CurveGroup3,
             color: ColorLike | None = None,
             line_width: float | None = _DEFAULT_LINE_WIDTH,
             opacity: float | None = None,
@@ -834,7 +834,7 @@ class PlotterHelper:
         entity that moves as a rigid body, which is also the way to draw a large number of curves
         without an actor apiece.
 
-        :param curves: the curves to add, each either a `Curve3` or a `CurveGroup3`.
+        :param curves: the curves to add, each either a `Polyline3` or a `CurveGroup3`.
         :param color: the color of the curves. If None, the PyVista default applies.
         :param line_width: the pixel width of the curves. If None, the PyVista default applies.
         :param opacity: the opacity of the curves, from 0.0 to 1.0. If None, the PyVista default
