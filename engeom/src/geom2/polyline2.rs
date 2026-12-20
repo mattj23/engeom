@@ -265,9 +265,14 @@ impl PCoords<2> for CurveStation2<'_> {
     }
 }
 
-/// A Polyline2 is a 2-dimensional polygonal chain in which its points are connected. It optionally
-/// may include normals. This struct and its methods allow for convenient handling of distance
-/// searches, transformations, resampling, and splitting.
+/// A 2-dimensional polygonal chain: a sequence of vertices and the straight segments which join
+/// them. Its methods allow for convenient handling of distance searches, transformations,
+/// simplification, resampling, intersection and splitting.
+///
+/// A `Polyline2` is the sampled kind of [`Curve2`], where a
+/// [`CompositeCurve2`](crate::geom2::CompositeCurve2) is the analytic kind. It may be open or
+/// closed; a closed one repeats its first vertex as its last and divides the plane into an inside
+/// and an outside, which is what gives every position along it a surface normal.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Polyline2 {
     shape: Polyline,

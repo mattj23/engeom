@@ -31,7 +31,7 @@ The library is organized around several interconnected domains:
 - Levenberg-Marquardt best-fit and rigid-body alignment
 
 **2D Geometry**
-- Points, vectors, surface points, lines, circles, arcs, and polylines
+- Points, vectors, surface points, lines, circles, arcs, polylines, and composite curves
 - Curve fitting, alignment, and distance/angle measurement
 - Specialized tools for airfoil cross-section construction and analysis
 

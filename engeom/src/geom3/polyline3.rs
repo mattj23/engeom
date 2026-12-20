@@ -89,6 +89,14 @@ impl<'a> CurveStation3<'a> {
     }
 }
 
+/// A 3-dimensional polygonal chain: a sequence of vertices and the straight segments which join
+/// them. Its methods allow for convenient handling of distance searches, transformations and
+/// resampling.
+///
+/// Unlike [`Polyline2`](crate::Polyline2) it has no surface normal, and no inside or outside: a
+/// 1-manifold does not divide 3D space the way it divides the plane. There is no `Curve3` category
+/// trait for it to belong to either, which waits on a second kind of 3D curve to make one worth
+/// having; see `CURVE_TAXONOMY.md` in the repository root.
 #[derive(Clone)]
 pub struct Polyline3 {
     line: Polyline,

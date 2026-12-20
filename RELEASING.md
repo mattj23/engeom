@@ -75,6 +75,9 @@ Also, note that a re-pushed tag after a partial failure is safe. The `publish-cr
 Make sure that the `tol-compress` version that `engeom` requires is already published on crates.io.
 
 1. Bump `[workspace.package] version` in the root `Cargo.toml` and push it.
+    - In the same commit, retitle the `## Unreleased` section of `CHANGELOG.md` with the new
+      version. That file covers `engeom`, the Python bindings and `engeom-utils` together, since
+      the three share the workspace version.
 2. Do a pull request into `main`: all `engeom` releases should be on the `main` branch.
 3. Make sure that all CI jobs are green.
 4. Merge the pull request and close it.

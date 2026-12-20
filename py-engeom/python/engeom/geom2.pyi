@@ -880,8 +880,8 @@ class CurveStation2:
 
 class Polyline2:
     """
-    A class representing a curve in 2D space. The curve is defined by a set of vertices and the line segments between
-    them (also known as a polyline).
+    A class representing a polyline in 2D space, defined by a set of vertices and the line segments between them.
+    A polyline is the sampled kind of curve, where a `CompositeCurve2` is the analytic kind.
 
     Because the curve is in 2D space, it also has a concept of a surface normal direction, which is orthogonal to the
     tangent direction of the curve at any point. This normal direction allows a `Polyline2` to represent a 2D manifold
