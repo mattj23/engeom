@@ -74,6 +74,19 @@ Consequences for a Rust caller:
 Python is unaffected by all of the above beyond the class names: the bindings call through the
 trait on the Rust side and expose the methods they always did.
 
+### `draw_curve` draws either kind of 2D curve, and `draw_boundary` is gone
+
+The matplotlib helper had `draw_curve` for a polyline and `draw_boundary` for a composite, so a
+caller holding one of each made two calls to draw one picture, and took two colors from the axes'
+cycle doing it. `AxesHelper.draw_curve` and `fill_curve` now accept both kinds in any mixture, and
+take a `tol` which flattens the arcs of a composite and is ignored by a polyline, the same way
+`Curve2::to_points` is on the Rust side. `draw_boundary` is removed rather than kept as an alias.
+`draw_normals` already took both and is unchanged.
+
+Either kind is also refused the same way: an argument that is not a curve raises `TypeError`
+naming both types, where passing a non-curve to `draw_curve` used to raise `AttributeError` from
+inside the helper.
+
 ### parry 0.31.1, and engeom's own types at the boundary
 
 The parry dependency moves from 0.25.1 to 0.31.1, which internally replaced nalgebra with glam.

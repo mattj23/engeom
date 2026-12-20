@@ -11,7 +11,9 @@ from __future__ import annotations
 
 from typing import Iterable, Tuple, Union
 
-from engeom.geom2 import Point2, Vector2
+from numpy.typing import NDArray
+
+from engeom.geom2 import CompositeCurve2, Point2, Polyline2, Vector2
 from engeom.geom3 import Point3, Vector3
 
 # A 2D coordinate in any of the forms the helpers accept. Kept as `Union` rather than `X | Y`
@@ -26,6 +28,12 @@ Coords3 = Union[Point3, Vector3, Iterable[float]]
 # A coordinate of either dimension. Used where the helper promotes or truncates between 2D and 3D
 # rather than requiring the caller to match the dimension of the target.
 PointLike = Union[Point2, Tuple[float, float], Point3, Tuple[float, float, float], Iterable[float]]
+
+# Either kind of 2D curve. `Polyline2` and `CompositeCurve2` are the two concrete members of the
+# curve category, so a helper that only needs points to draw should take both rather than making a
+# caller convert. There is no Python class for the category itself to annotate against, since the
+# Rust side expresses it as a trait, which is why this alias exists.
+Curve2Like = Union[Polyline2, CompositeCurve2]
 
 
 def to_tuple2(item: Coords2) -> Tuple[float, float]:
@@ -94,3 +102,34 @@ def to_point3(p: PointLike) -> Point3:
         while len(values) < 3:
             values.append(0)
         return Point3(*values)
+
+
+def curve_points2(curve: Curve2Like, tol: float | None = None) -> NDArray:
+    """
+    The points to draw a 2D curve as, for either kind of curve.
+
+    A `Polyline2` is a sequence of points already and hands them back directly, ignoring `tol`,
+    which is the same thing `Curve2::to_points` does on the Rust side. A `CompositeCurve2`
+    flattens its arcs into points no further than `tol` from the true geometry.
+
+    :param curve: the curve to take the points of.
+    :param tol: the maximum deviation between the returned points and the true geometry, in data
+        units. Smaller values give smoother arcs at the cost of more points. If None, a tolerance
+        of one thousandth of the curve's own bounding box diagonal is used, so curves of mixed
+        scale in one call are each flattened appropriately.
+    :return: a numpy array of shape `(N, 2)`.
+    :raises TypeError: if `curve` is neither a `Polyline2` nor a `CompositeCurve2`.
+    :raises ValueError: if `tol` is given and is not positive. This is checked before the kind of
+        curve is, so that a non-positive tolerance is refused even on a call where nothing would
+        have used it.
+    """
+    if tol is not None and tol <= 0.0:
+        raise ValueError(f"tol must be positive, got {tol}")
+
+    if isinstance(curve, Polyline2):
+        return curve.points
+
+    if isinstance(curve, CompositeCurve2):
+        return curve.to_points(tol if tol is not None else curve.aabb.extent.norm() / 1000)
+
+    raise TypeError(f"expected a Polyline2 or CompositeCurve2, got {type(curve).__name__}")

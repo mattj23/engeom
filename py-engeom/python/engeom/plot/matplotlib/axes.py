@@ -22,7 +22,7 @@ from engeom.geom2 import Polyline2, Circle2, Aabb2, Line2, Point2, Vector2, Surf
 from engeom.geom3 import Iso3
 from engeom.metrology import Distance2
 
-from .._coerce import Coords2, to_tuple2
+from .._coerce import Coords2, Curve2Like, curve_points2, to_tuple2
 from .._common import LabelPlace, check_label_place
 from .._style import ElementStyle, element_style, merge_style
 from .colors import GOM_CMAP, extend_for
@@ -290,55 +290,20 @@ class AxesHelper:
             self.ax.dataLim.set(saved_bounds)
             self.ax.ignore_existing_data_limits = saved_ignore
 
-    def draw_boundary(self, *boundaries: CompositeCurve2, tol: float | None = None,
-                      color: str | None = None, linewidth: float | None = None,
-                      linestyle: str | None = None, alpha: float | None = None,
-                      label: str | None = None, **kwargs) -> list[Line2D]:
-        """
-        Draw one or more boundaries by flattening their arc segments into polylines.
-
-        :param boundaries: the boundaries to draw.
-        :param tol: the maximum deviation between the drawn polyline and the true boundary, in data
-            units. Smaller values give smoother arcs at the cost of more points. If None, a
-            tolerance of one thousandth of each boundary's own diagonal is used, so mixed-scale
-            boundaries in one call are each flattened appropriately.
-        :param color: the line color. If None, the axes' color cycle supplies one.
-        :param linewidth: the line width in points. If None, the Matplotlib default applies.
-        :param linestyle: the line style, such as ``"--"``. If None, the Matplotlib default applies.
-        :param alpha: the opacity from 0.0 to 1.0. If None, the line is fully opaque.
-        :param label: the legend label. If None, the line is not labeled.
-        :param kwargs: any other keyword argument accepted by ``Axes.plot``.
-        :return: one ``Line2D`` per boundary, in the order given.
-        :raises ValueError: if `tol` is given and is not positive.
-        """
-        kwargs = merge_style(kwargs, color=color, linewidth=linewidth, linestyle=linestyle,
-                             alpha=alpha, label=label)
-        lines = []
-        for boundary in boundaries:
-            if tol is None:
-                use_tol = boundary.aabb.extent.norm() / 1000
-            elif tol <= 0.0:
-                raise ValueError(f"tol must be positive, got {tol}")
-            else:
-                use_tol = tol
-            points = boundary.to_points(use_tol)
-            lines.append(self.ax.plot(points[:, 0], points[:, 1], **kwargs)[0])
-        return lines
-
-    def draw_normals(self, *sources: Polyline2 | CompositeCurve2, count: int, length: float,
+    def draw_normals(self, *sources: Curve2Like, count: int, length: float,
                      color: str | None = None, linewidth: float = 1.0, **kwargs) -> list[Annotation]:
         """
-        Draw surface normals sampled at even arc-length intervals along one or more curves or
-        boundaries, as arrows of a fixed length pointing outward from the geometry.
+        Draw surface normals sampled at even arc-length intervals along one or more curves, as
+        arrows of a fixed length pointing outward from the geometry.
 
         This is mainly a debugging aid for confirming that a winding direction matches your
         intention, since the normal direction in 2D is derived from it.
 
-        `Polyline2` and `CompositeCurve2` are both accepted, because both are arc-length
-        parameterized and both report a surface point with a normal at a given length, which is all
-        this needs.
+        Both kinds of 2D curve are accepted and may be mixed in one call, because both are
+        arc-length parameterized and both report a surface point with a normal at a given length,
+        which is all this needs.
 
-        :param sources: the curves or boundaries to draw normals along.
+        :param sources: the curves to draw normals along.
         :param count: how many normals to draw along each source. Samples are evenly spaced by arc
             length from one end to the other, so on a closed source the first and last coincide.
         :param length: the length of each arrow, in data units.
@@ -444,13 +409,21 @@ class AxesHelper:
             patches.append(self.ax.add_patch(patch))
         return patches
 
-    def draw_curve(self, *curves: Polyline2, color: str | None = None, linewidth: float | None = None,
+    def draw_curve(self, *curves: Curve2Like, tol: float | None = None,
+                   color: str | None = None, linewidth: float | None = None,
                    linestyle: str | None = None, alpha: float | None = None,
                    label: str | None = None, **kwargs) -> list[Line2D]:
         """
         Draw one or more curves as polylines, each as its own separate line.
 
+        Both kinds of 2D curve are accepted and may be mixed in one call. A `Polyline2` is drawn
+        through its own vertices; a `CompositeCurve2` has its arcs flattened into points first.
+
         :param curves: the curves to draw.
+        :param tol: the maximum deviation between the drawn line and the true geometry, in data
+            units, which only affects a `CompositeCurve2` since a polyline is already linear. If
+            None, a tolerance of one thousandth of each curve's own diagonal is used, so curves of
+            mixed scale in one call are each flattened appropriately.
         :param color: the line color. If None, the axes' color cycle supplies one, which means each
             curve in a multi-curve call takes the next cycle color rather than matching.
         :param linewidth: the line width in points. If None, the Matplotlib default applies.
@@ -461,13 +434,16 @@ class AxesHelper:
             entries; label them in separate calls instead.
         :param kwargs: any other keyword argument accepted by ``Axes.plot``.
         :return: one ``Line2D`` per curve, in the order given.
+        :raises TypeError: if an argument is neither a `Polyline2` nor a `CompositeCurve2`.
+        :raises ValueError: if `tol` is given and is not positive.
         """
         kwargs = merge_style(kwargs, color=color, linewidth=linewidth, linestyle=linestyle,
                              alpha=alpha, label=label)
-        return [
-            self.ax.plot(curve.points[:, 0], curve.points[:, 1], **kwargs)[0]
-            for curve in curves
-        ]
+        lines = []
+        for curve in curves:
+            points = curve_points2(curve, tol)
+            lines.append(self.ax.plot(points[:, 0], points[:, 1], **kwargs)[0])
+        return lines
 
     def draw_spline(self, *splines: CubicSpline2, tol: float, color: str | None = None,
                     linewidth: float | None = None, linestyle: str | None = None,
@@ -497,7 +473,8 @@ class AxesHelper:
             lines.append(self.ax.plot(points[:, 0], points[:, 1], **kwargs)[0])
         return lines
 
-    def fill_curve(self, *curves: Polyline2, color: str | None = None, edgecolor: str | None = None,
+    def fill_curve(self, *curves: Curve2Like, tol: float | None = None,
+                   color: str | None = None, edgecolor: str | None = None,
                    facecolor: str | None = None, linewidth: float | None = None,
                    alpha: float | None = None, label: str | None = None,
                    **kwargs) -> list[Polygon]:
@@ -508,8 +485,14 @@ class AxesHelper:
         through ``Axes.fill`` while stroking goes through ``Axes.plot``, and the two accept
         different keyword arguments.
 
+        Both kinds of 2D curve are accepted and may be mixed in one call, on the same terms as
+        `draw_curve`.
+
         :param curves: the curves to fill. Each may be open, in which case it is closed
             automatically by joining its last point back to its first.
+        :param tol: the maximum deviation between the filled outline and the true geometry, in data
+            units, which only affects a `CompositeCurve2`. If None, a tolerance of one thousandth
+            of each curve's own diagonal is used.
         :param color: sets both the edge and face color at once. If None, the axes' color cycle
             supplies one. `edgecolor` and `facecolor` override this for the side they name.
         :param edgecolor: the outline color of the filled region.
@@ -520,13 +503,16 @@ class AxesHelper:
         :param label: the legend label. If None, the region is not labeled.
         :param kwargs: any other keyword argument accepted by ``Axes.fill``.
         :return: one ``Polygon`` per curve, in the order given.
+        :raises TypeError: if an argument is neither a `Polyline2` nor a `CompositeCurve2`.
+        :raises ValueError: if `tol` is given and is not positive.
         """
         kwargs = merge_style(kwargs, color=color, edgecolor=edgecolor, facecolor=facecolor,
                              linewidth=linewidth, alpha=alpha, label=label)
-        return [
-            self.ax.fill(curve.points[:, 0], curve.points[:, 1], **kwargs)[0]
-            for curve in curves
-        ]
+        patches = []
+        for curve in curves:
+            points = curve_points2(curve, tol)
+            patches.append(self.ax.fill(points[:, 0], points[:, 1], **kwargs)[0])
+        return patches
 
     def draw_distance(
             self,

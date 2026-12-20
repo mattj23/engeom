@@ -30,10 +30,10 @@ def main():
     ax: Axes = fig.subplots()
     helper = AxesHelper(ax)
 
-    # We'll use the helper's boundary drawing function to plot the geometry. The `tol` argument controls how densely
-    # points are generated over arc geometry. The rest of the arguments are passthroughs to the matplotlib `plot`
-    # function.
-    helper.draw_boundary(boundary, color="black", linewidth=2.0, linestyle="--", tol=0.001)
+    # We'll use the helper's curve drawing function to plot the geometry; it takes either kind of 2D curve. The `tol`
+    # argument controls how densely points are generated over arc geometry, and has no effect on a polyline. The rest
+    # of the arguments are passthroughs to the matplotlib `plot` function.
+    helper.draw_curve(boundary, color="black", linewidth=2.0, linestyle="--", tol=0.001)
 
     # We'll additionally plot the boundary's normals. This is useful for debugging when trying to make sure that the
     # winding direction correctly matches your intention.
