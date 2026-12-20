@@ -26,7 +26,7 @@ use crate::airfoil2::geometry::geometry_only_analysis;
 use crate::airfoil2::inscribed::Inscribed;
 use crate::airfoil2::position::{pos_camber, pos_offset, pos_radius};
 use crate::metrology::Distance2;
-use crate::{Curve2, CurveStation2, Point2, Result};
+use crate::{CurveStation2, Point2, Polyline2, Result};
 pub use orient::{OrientFwdAft, OrientUpperLower};
 use serde::{Deserialize, Serialize};
 
@@ -65,7 +65,7 @@ pub enum AfPos {
 /// algorithm needs to refine a result more tightly than the general tolerance.
 pub struct SectionInput<'a> {
     /// The 2D airfoil cross-section curve being analyzed. May be open at one edge but not both.
-    pub section: &'a Curve2,
+    pub section: &'a Polyline2,
 
     /// The general fitting tolerance used as the primary control parameter throughout the
     /// analysis (camber spacing, edge fit convergence, etc.).
@@ -79,7 +79,7 @@ pub struct SectionInput<'a> {
 impl<'a> SectionInput<'a> {
     /// Build a new `SectionInput` from a section reference and a general tolerance. The
     /// `resolve_tol` is set to one tenth of `general_tol`.
-    pub fn new(section: &'a Curve2, general_tol: f64) -> Self {
+    pub fn new(section: &'a Polyline2, general_tol: f64) -> Self {
         Self {
             section,
             general_tol,
@@ -185,15 +185,15 @@ pub struct AfGeometry {
 
     /// The mean camber line, oriented so the first point is the leading edge point and the last
     /// point is the trailing edge point.
-    pub camber: Curve2,
+    pub camber: Polyline2,
 
     /// The upper (suction) surface curve, split from the original section. The points are ordered
     /// so that the surface normals point outward from the airfoil skin.
-    pub upper: Curve2,
+    pub upper: Polyline2,
 
     /// The lower (pressure) surface curve, split from the original section. The points are ordered
     /// so that the surface normals point outward from the airfoil skin.
-    pub lower: Curve2,
+    pub lower: Polyline2,
 
     /// The inscribed circle stack used during analysis, ordered leading-to-trailing with each
     /// circle's `p0` on the lower surface and `p1` on the upper surface.
@@ -279,7 +279,7 @@ impl AfGeometry {
     /// returns: `Result<AfGeometry>`. Errors if any stage of the analysis fails (e.g. too few
     /// inscribed circles to orient, edge fit failure, or both edges resolving as open).
     pub fn try_from_geometric_analysis(
-        section: &Curve2,
+        section: &Polyline2,
         general_tol: f64,
         fwd_aft: OrientFwdAft,
         upper_lower: OrientUpperLower,

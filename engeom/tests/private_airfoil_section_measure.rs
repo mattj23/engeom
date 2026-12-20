@@ -6,7 +6,7 @@ use approx::assert_relative_eq;
 use engeom::airfoil2::{AfEdgeSearch, AfGeometry, OrientFwdAft, OrientUpperLower};
 use engeom::common::dist;
 use engeom::io::write_tc_curve2_file;
-use engeom::{Curve2, Point2, Result};
+use engeom::{Point2, Polyline2, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -88,14 +88,14 @@ struct SectionItem {
 }
 
 impl SectionItem {
-    fn curve(&self) -> Result<Curve2> {
+    fn curve(&self) -> Result<Polyline2> {
         let points = self
             .xs
             .iter()
             .zip(self.ys.iter())
             .map(|(x, y)| Point2::new(*x, *y))
             .collect::<Vec<_>>();
-        Curve2::from_points(&points, 1e-6, false)
+        Polyline2::from_points(&points, 1e-6, false)
     }
 }
 

@@ -12,7 +12,7 @@ import math
 import numpy
 import pytest
 from engeom.airfoil2 import AfGeometry, OrientFwdAft, OrientUpperLower
-from engeom.geom2 import Curve2
+from engeom.geom2 import Polyline2
 
 # Semi-major (chordwise) and semi-minor (thickness) axes of the test section
 A = 10.0
@@ -25,7 +25,7 @@ def geom() -> AfGeometry:
     # that the curve closes
     t = numpy.linspace(0.0, 2.0 * math.pi, 721)
     points = numpy.column_stack((A * numpy.cos(t), B * numpy.sin(t)))
-    section = Curve2(points, tol=1e-8)
+    section = Polyline2(points, tol=1e-8)
 
     # The section is symmetric, so the maximum thickness cannot pick out a leading edge and the
     # camber has no curvature to read. Both orientations are given explicitly instead.

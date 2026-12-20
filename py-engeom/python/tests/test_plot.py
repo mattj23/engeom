@@ -28,7 +28,7 @@ from matplotlib.lines import AxLine, Line2D
 from matplotlib.text import Annotation
 
 from engeom.airfoil2 import AfGeometry, OrientFwdAft, OrientUpperLower
-from engeom.geom2 import (Aabb2, Arc2, BoundaryData2, Circle2, CubicSpline2, Curve2, Line2, Point2,
+from engeom.geom2 import (Aabb2, Arc2, BoundaryData2, Circle2, CubicSpline2, Polyline2, Line2, Point2,
                           Segment2, SurfacePoint2, Vector2)
 from engeom.geom3 import (Aabb3, Circle3, Curve3, Iso3, Line3, Mesh3, Plane3, Point3, PointCloud3,
                           Vector3)
@@ -66,8 +66,8 @@ def artist_count(ax) -> int:
     return len(ax.lines) + len(ax.patches) + len(ax.texts) + len(ax.collections)
 
 
-def sample_curve() -> Curve2:
-    return Curve2(numpy.array([[0.0, 0.0], [1.0, 1.0], [2.0, 0.0], [3.0, 1.0]]), tol=1e-8)
+def sample_curve() -> Polyline2:
+    return Polyline2(numpy.array([[0.0, 0.0], [1.0, 1.0], [2.0, 0.0], [3.0, 1.0]]), tol=1e-8)
 
 
 def sample_boundary():
@@ -550,7 +550,7 @@ def test_an_infinite_line_does_not_drag_the_autoscaled_view():
     """
     ax = Figure().subplots()
     helper = AxesHelper(ax)
-    helper.draw_curve(Curve2(numpy.array([[100.0, 100.0], [200.0, 200.0]]), tol=1.0e-6))
+    helper.draw_curve(Polyline2(numpy.array([[100.0, 100.0], [200.0, 200.0]]), tol=1.0e-6))
     ax.autoscale_view()
     before = ax.get_xlim()
 
@@ -562,7 +562,7 @@ def test_an_infinite_line_does_not_drag_the_autoscaled_view():
 def test_a_finite_line_piece_does_take_part_in_autoscaling():
     ax = Figure().subplots()
     helper = AxesHelper(ax)
-    helper.draw_curve(Curve2(numpy.array([[0.0, 0.0], [1.0, 1.0]]), tol=1.0e-6))
+    helper.draw_curve(Polyline2(numpy.array([[0.0, 0.0], [1.0, 1.0]]), tol=1.0e-6))
     ax.autoscale_view()
     before = ax.get_xlim()
 
@@ -581,7 +581,7 @@ def test_draw_normals_adds_one_arrow_per_sample():
 @pytest.mark.parametrize("source", [sample_curve(), sample_boundary()])
 def test_draw_normals_accepts_both_curves_and_boundaries(source):
     """
-    `Curve2` and `Boundary2` are unrelated types, but both are arc-length parameterized and both
+    `Polyline2` and `Boundary2` are unrelated types, but both are arc-length parameterized and both
     report a surface point with a normal, which is the entire contract this method needs.
     """
     helper = new_helper()
@@ -612,7 +612,7 @@ def test_draw_normals_points_along_the_surface_normal():
 @pytest.mark.parametrize("bad", ["not geometry", Point2(0.0, 0.0), Circle2(0.0, 0.0, 1.0)])
 def test_draw_normals_rejects_a_source_that_is_neither(bad):
     helper = new_helper()
-    with pytest.raises(TypeError, match="Curve2 or Boundary2"):
+    with pytest.raises(TypeError, match="Polyline2 or Boundary2"):
         helper.draw_normals(bad, count=3, length=0.1)
 
 
@@ -1281,7 +1281,7 @@ def sample_airfoil() -> AfGeometry:
     trailing edge at (10, 0), and the chord is 20 units long.
     """
     t = numpy.linspace(0.0, 2.0 * numpy.pi, 721)
-    section = Curve2(numpy.column_stack((10.0 * numpy.cos(t), 3.0 * numpy.sin(t))), tol=1e-8)
+    section = Polyline2(numpy.column_stack((10.0 * numpy.cos(t), 3.0 * numpy.sin(t))), tol=1e-8)
     return AfGeometry.from_geometric_analysis(
         section=section,
         general_tol=1e-3,

@@ -7,7 +7,7 @@ import numpy
 from numpy.typing import NDArray
 import engeom
 from typing import Callable
-from engeom.geom2 import Vector2, Point2, SurfacePoint2, SplineProjection, Curve2, CurveGroup2
+from engeom.geom2 import Vector2, Point2, SurfacePoint2, SplineProjection, Polyline2, CurveGroup2
 from engeom.common import IndexMask
 
 import metrology
@@ -4145,7 +4145,7 @@ class Curve3:
     between them (also known as a polyline).
 
     !!! note
-        Because this curve is a simplicial 1-complex in 3D space it cannot divide space the way a `Curve2` can in 2D
+        Because this curve is a simplicial 1-complex in 3D space it cannot divide space the way a `Polyline2` can in 2D
         space. As a result, it lacks the concept of left/right or inside/outside, and so does not have all the same
         features that exist in the 2D curve class.
     """
@@ -4263,7 +4263,7 @@ class Curve3:
         """
         ...
 
-    def to_2d(self) -> Curve2:
+    def to_2d(self) -> Polyline2:
         """
         Convert the curve to a 2D curve by dropping the z-coordinate of all vertices, effectively
         projecting the curve into the x-y plane. The tolerance of this curve is preserved, and the
@@ -4275,7 +4275,7 @@ class Curve3:
         leave fewer than two distinct points, for instance when this curve is parallel to the z
         axis.
 
-        :return: a new `Curve2` object representing the curve projected into the x-y plane.
+        :return: a new `Polyline2` object representing the curve projected into the x-y plane.
         """
         ...
 
@@ -4622,7 +4622,7 @@ class PlanarMap:
         """Map a segment in the plane's coordinates to the world."""
         ...
 
-    def curve_to_2d(self, curve: Curve3) -> Curve2:
+    def curve_to_2d(self, curve: Curve3) -> Polyline2:
         """
         Project a curve onto the plane and return it as a two-dimensional curve in the plane's
         coordinates. The curve's tolerance carries over, and the result is closed when the projected
@@ -4634,7 +4634,7 @@ class PlanarMap:
         """
         ...
 
-    def curve_to_3d(self, curve: Curve2) -> Curve3:
+    def curve_to_3d(self, curve: Polyline2) -> Curve3:
         """
         Lift a two-dimensional curve in the plane's coordinates onto the plane in the world. The
         tolerance carries over, and a closed curve keeps its first vertex repeated as its last so

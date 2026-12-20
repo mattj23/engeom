@@ -1,6 +1,6 @@
 from __future__ import annotations
 import numpy
-from .geom2 import Curve2, CurveGroup2, Iso2, Point2
+from .geom2 import Polyline2, CurveGroup2, Iso2, Point2
 
 
 class Dof3:
@@ -233,7 +233,7 @@ class MultiOutcome2:
 
 def points_to_curve(
     points: numpy.ndarray[tuple[int, int], numpy.dtype[numpy.float64]],
-    curve: Curve2,
+    curve: Polyline2,
     params: AlignParams2,
     ignore_off_target: bool = False,
     refinement_steps: int = 4,
@@ -250,7 +250,7 @@ def points_to_curve(
     `refinement_steps=0` for a plain unweighted least-squares alignment.
 
     :param points: an `(n, 2)` array of the points to align, in their own coordinate system.
-    :param curve: the stationary `Curve2` to align to.
+    :param curve: the stationary `Polyline2` to align to.
     :param params: an `AlignParams2` describing how the alignment is parameterized.
     :param ignore_off_target: weight points at 0.0 when they project past an open end.
     :param refinement_steps: rounds of robust reweighting after the initial solve.

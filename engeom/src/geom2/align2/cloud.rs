@@ -31,7 +31,7 @@
 //! perpendicular distance to that segment's line, which is just as one-dimensional. The residual
 //! only regains a dimension where the projection clamps:
 //!
-//! | match lands | `Curve2` | `CloudTarget2` |
+//! | match lands | `Polyline2` | `CloudTarget2` |
 //! |---|---|---|
 //! | segment interior | 1-D, point to line | 1-D |
 //! | vertex, or past an open end | 2-D, point to point | 1-D, line extrapolated |
@@ -187,7 +187,7 @@ mod tests {
     use super::*;
     use crate::common::points::dist;
     use crate::geom2::align2::{AlignOptions2, AlignParams2, points_to_surface2};
-    use crate::geom2::{Curve2, Iso2, Vector2};
+    use crate::geom2::{Iso2, Polyline2, Vector2};
     use approx::assert_relative_eq;
 
     /// A horizontal run of samples along `y = 0` at unit spacing, all facing +y.
@@ -352,7 +352,7 @@ mod tests {
     #[test]
     fn a_point_set_target_recovers_a_disturbed_pose() {
         // End to end through the single-body solver, against a point set sampled off a curve.
-        let curve = Curve2::from_points(
+        let curve = Polyline2::from_points(
             &[
                 Point2::new(-5.0, -3.0),
                 Point2::new(5.0, -3.0),

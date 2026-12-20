@@ -4,11 +4,11 @@ use crate::common::{Intersection, PCoords};
 use crate::geom2::Aabb2;
 use crate::geom2::line2::slab_method2;
 use crate::geom2::{LineOps2, intersection_param};
-use crate::{Curve2, CurveStation2, Iso2, Point2, Result, SurfacePoint2, Vector2};
+use crate::{CurveStation2, Iso2, Point2, Polyline2, Result, SurfacePoint2, Vector2};
 use parry2d_f64::partitioning::TraversalAction;
 use parry2d_f64::query::{PointQueryWithLocation, distance};
 
-impl Curve2 {
+impl Polyline2 {
     /// Returns the `CurveStation2` whose point is closest to `test_point`.
     ///
     /// # Arguments
@@ -82,9 +82,9 @@ impl Curve2 {
     ///
     /// ```
     /// use approx::assert_relative_eq;
-    /// use engeom::geom2::{Curve2, Point2, SurfacePoint2, Vector2};
+    /// use engeom::geom2::{Polyline2, Point2, SurfacePoint2, Vector2};
     /// let p = vec![Point2::new(-10.0, 0.0), Point2::new(-5.0, 11.0), Point2::new(-10.0, 12.0)];
-    /// let curve = Curve2::from_points(&p, 1e-6, false).unwrap();
+    /// let curve = Polyline2::from_points(&p, 1e-6, false).unwrap();
     ///
     /// let test = SurfacePoint2::new_normalize(Point2::new(0.0, 0.0), Vector2::new(1.0, 0.0));
     ///
@@ -152,19 +152,19 @@ impl Curve2 {
     ///
     /// returns: `Result<f64>`, failing only if the underlying geometry library cannot measure this
     /// pair of shapes
-    pub fn distance_to_other(&self, other: &Curve2) -> Result<f64> {
+    pub fn distance_to_other(&self, other: &Polyline2) -> Result<f64> {
         let identity = Iso2::identity().to_parry();
         Ok(distance(&identity, &self.shape, &identity, &other.shape)?.distance)
     }
 }
 
-impl<T: LineOps2> Intersection<T, Vec<(f64, usize)>> for Curve2 {
+impl<T: LineOps2> Intersection<T, Vec<(f64, usize)>> for Polyline2 {
     fn intersection(&self, other: T) -> Vec<(f64, usize)> {
         self.intersections_with_line(&other)
     }
 }
 
-fn intersect_with_edge(curve: &Curve2, line: &impl LineOps2, edge_index: usize) -> Option<f64> {
+fn intersect_with_edge(curve: &Polyline2, line: &impl LineOps2, edge_index: usize) -> Option<f64> {
     let v0 = curve.points()[edge_index];
     let v1 = curve.points()[edge_index + 1];
     let dir = v1 - v0;
@@ -185,13 +185,13 @@ mod tests {
     use super::*;
     use crate::Line2;
     use crate::common::random_geometry::RandomGeometry2;
-    use crate::curve2;
     use crate::geom2::Ray2;
+    use crate::polyline2;
     use approx::assert_relative_eq;
 
     #[test]
     fn intersection_simple() {
-        let curve = Curve2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
+        let curve = Polyline2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
 
         let line = Line2::new([0.5, 0.0].into(), [0.0, 1.0].into());
         let intersections = curve
@@ -210,7 +210,7 @@ mod tests {
         // Verifies that the edge of the curve still intersects the line. If this fails, it may
         // indicate an issue with the slab method of the AABB when taking an intersection with
         // a line coincident with the bounding volume's edge.
-        let curve = Curve2::from_points(&sample_points(&sample1()), 1e-6, false).unwrap();
+        let curve = Polyline2::from_points(&sample_points(&sample1()), 1e-6, false).unwrap();
 
         let line = Line2::new([0.0, 0.0].into(), [0.0, 1.0].into());
         let intersections = curve
@@ -236,7 +236,7 @@ mod tests {
 
     /// The distance from `p` to the nearest point on any edge of the curve, found by testing
     /// every edge.
-    fn manual_dist_to_curve(curve: &Curve2, p: Point2) -> f64 {
+    fn manual_dist_to_curve(curve: &Polyline2, p: Point2) -> f64 {
         let mut best = f64::MAX;
         for i in 0..curve.points().len() - 1 {
             let c = manual_closest_point_on_segment(curve.points()[i], curve.points()[i + 1], p);
@@ -275,7 +275,7 @@ mod tests {
         // Then a sweep over a closed curve against testing every edge, which catches a
         // projection landing on the wrong edge as well as one landing in the wrong place on the
         // right edge. A closed curve has an inside, so this covers both sides of the wall.
-        let ring = Curve2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
+        let ring = Polyline2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
         let mut rg = RandomGeometry2::from_seed(7);
         let aabb = ring.aabb();
         let center = aabb.center();
@@ -334,10 +334,10 @@ mod tests {
 
     #[test]
     fn distance_to_other_measures_the_gap_between_two_curves() {
-        let unit_square = Curve2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
+        let unit_square = Polyline2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
 
         // Clear of the square, where the gap runs between a vertex of each
-        let away = curve2!((10, 0), (11, 0)).unwrap();
+        let away = polyline2!((10, 0), (11, 0)).unwrap();
         assert_relative_eq!(
             unit_square.distance_to_other(&away).unwrap(),
             9.0,
@@ -347,7 +347,7 @@ mod tests {
         // Wholly inside it. The curves do not touch, so the answer is the gap to the nearest
         // wall and not zero, which is what tells an enclosed curve apart from an intersecting one
         let inside =
-            curve2!(tol: 1e-6, closed: true; (0.4, 0.4), (0.6, 0.4), (0.6, 0.6), (0.4, 0.6))
+            polyline2!(tol: 1e-6, closed: true; (0.4, 0.4), (0.6, 0.4), (0.6, 0.6), (0.4, 0.6))
                 .unwrap();
         assert_relative_eq!(
             unit_square.distance_to_other(&inside).unwrap(),
@@ -356,7 +356,7 @@ mod tests {
         );
 
         // Starting on the square's own edge
-        let touching = curve2!((1, 0.5), (2, 0.5)).unwrap();
+        let touching = polyline2!((1, 0.5), (2, 0.5)).unwrap();
         assert_relative_eq!(
             unit_square.distance_to_other(&touching).unwrap(),
             0.0,
@@ -366,7 +366,7 @@ mod tests {
         // The same curve twice, and a curve crossing clean through. Both are at zero within
         // rounding, but the crossing case is not bit for bit zero, so neither is asserted to be
         assert!(unit_square.distance_to_other(&unit_square).unwrap() < 1e-12);
-        let crossing = curve2!((0.5, -1), (0.5, 2)).unwrap();
+        let crossing = polyline2!((0.5, -1), (0.5, 2)).unwrap();
         assert!(unit_square.distance_to_other(&crossing).unwrap() < 1e-12);
     }
 
@@ -374,7 +374,7 @@ mod tests {
     fn distance_to_other_always_measures_and_never_reports_a_disjoint_pair() {
         // A sentinel distance would be silent: a caller would see an absurd number rather than an
         // error. There is no longer an arm that could produce one, and this states that.
-        let unit_square = Curve2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
+        let unit_square = Polyline2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
 
         let mut rg = RandomGeometry2::from_seed(31);
         for _ in 0..200 {
@@ -413,7 +413,7 @@ mod tests {
     /// directions, that the traversal has subtrees to prune rather than descending into all of
     /// them. Carried over from the `polyline2` module whose intersection routine this one
     /// replaced.
-    fn wavy_ring() -> Curve2 {
+    fn wavy_ring() -> Polyline2 {
         let points = [
             Point2::new(5.0, 0.0),
             Point2::new(3.5, 0.9),
@@ -440,14 +440,14 @@ mod tests {
             Point2::new(4.9, -2.9),
             Point2::new(4.9, -1.3),
         ];
-        Curve2::from_points(&points, 1e-6, true).unwrap()
+        Polyline2::from_points(&points, 1e-6, true).unwrap()
     }
 
     /// Intersects every edge of the curve in turn, with no bounding volume hierarchy involved,
     /// using the same engeom primitive that `intersections_with_line` uses on the candidates
     /// the traversal hands it. The results are sorted and deduplicated the same way, so the
     /// only difference between this and the real implementation is the pruning.
-    fn every_edge_intersection(curve: &Curve2, line: &impl LineOps2) -> Vec<(f64, usize)> {
+    fn every_edge_intersection(curve: &Polyline2, line: &impl LineOps2) -> Vec<(f64, usize)> {
         let mut results = Vec::new();
         for i in 0..curve.points().len() - 1 {
             if let Some(t) = intersect_with_edge(curve, line, i) {
@@ -538,13 +538,13 @@ mod tests {
 
     /// An open curve whose two edges have different lengths, so that an index, a fraction, and a
     /// length along the curve cannot be mistaken for one another.
-    fn uneven_corner() -> Curve2 {
+    fn uneven_corner() -> Polyline2 {
         let points = [
             Point2::new(0.0, 0.0),
             Point2::new(4.0, 0.0),
             Point2::new(4.0, 1.0),
         ];
-        Curve2::from_points(&points, 1e-8, false).unwrap()
+        Polyline2::from_points(&points, 1e-8, false).unwrap()
     }
 
     #[test]
@@ -569,7 +569,7 @@ mod tests {
 
     #[test]
     fn at_closest_to_point_agrees_with_at_length_around_a_closed_curve() {
-        let curve = Curve2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
+        let curve = Polyline2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
 
         // Offset by half a step to stay off the vertices, where a station can be reported either
         // at the end of one edge or the start of the next and both are correct

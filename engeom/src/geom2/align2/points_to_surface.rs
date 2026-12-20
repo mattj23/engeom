@@ -47,7 +47,7 @@ const RESIDUAL_DOF: usize = 2;
 /// # Arguments
 ///
 /// * `points`: the 2D points to be aligned, in their own local coordinate system
-/// * `target`: an entity that implements the [`SurfaceTarget2`] trait, such as a `Curve2` or a
+/// * `target`: an entity that implements the [`SurfaceTarget2`] trait, such as a `Polyline2` or a
 ///   `Boundary2`, which will be the stationary target of the points.
 /// * `params`: the alignment parameters, see [`AlignParams2`] for details
 /// * `opts`: options controlling weighting and filtering, see [`AlignOptions2`]
@@ -442,7 +442,7 @@ mod tests {
     use crate::common::points::{mean_point, transform_points};
     use crate::geom2::align2::{AlignStorage2, Dof3};
     use crate::geom2::{Boundary2, BoundaryData2, BoundaryEditor};
-    use crate::{Curve2, Iso2};
+    use crate::{Iso2, Polyline2};
     use approx::assert_relative_eq;
     use std::f64::consts::PI;
 
@@ -450,11 +450,11 @@ mod tests {
         v.iter().map(|(x, y)| Point2::new(*x, *y)).collect()
     }
 
-    fn closed_curve(p: &[(f64, f64)]) -> Curve2 {
-        Curve2::from_points(&to_pts(p), 1e-8, true).unwrap()
+    fn closed_curve(p: &[(f64, f64)]) -> Polyline2 {
+        Polyline2::from_points(&to_pts(p), 1e-8, true).unwrap()
     }
 
-    fn rect_curve() -> Curve2 {
+    fn rect_curve() -> Polyline2 {
         closed_curve(&[(0.0, 0.0), (5.0, 0.0), (5.0, 1.0), (0.0, 1.0)])
     }
 
@@ -743,9 +743,9 @@ mod tests {
     }
 
     /// Wraps a target so that every match it produces reports a fixed measurement uncertainty.
-    /// Neither `Curve2` nor `Boundary2` carries per-vertex uncertainty today, so this stands in
+    /// Neither `Polyline2` nor `Boundary2` carries per-vertex uncertainty today, so this stands in
     /// for a target built from measured data.
-    struct WithSigma<'a>(&'a Curve2, f64);
+    struct WithSigma<'a>(&'a Polyline2, f64);
 
     impl SurfaceTarget2 for WithSigma<'_> {
         fn find_align_match(&self, p: &Point2) -> AlignSurfMatch2 {

@@ -5,7 +5,7 @@ use crate::common::dist;
 use crate::geom2::Segment2;
 use crate::geom2::hull::convex_hull_2d;
 use crate::metrology::Distance2;
-use crate::{Curve2, Point2, Result, SurfacePoint2};
+use crate::{Point2, Polyline2, Result, SurfacePoint2};
 
 /// Measure the thickness of an airfoil section at a location specified by one of the gage point
 /// location methods.
@@ -106,7 +106,7 @@ pub fn max_thickness(geom: &AfGeometry) -> Distance2 {
 ///
 /// ```
 #[allow(dead_code)] // public helper not yet wired into the airfoil pipeline
-pub fn caliper_chord_line(section: &Curve2, camber: &Curve2) -> Result<(Segment2, Segment2)> {
+pub fn caliper_chord_line(section: &Polyline2, camber: &Polyline2) -> Result<(Segment2, Segment2)> {
     // The tangent chord line is found through the caliper method.  We look at the convex hull and
     // find the longest straight line that can be drawn between two points on the hull.  This line
     // is the line of tangency for the section.  Next we find the furthest forward and furthest

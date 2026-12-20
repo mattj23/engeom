@@ -3,15 +3,15 @@
 use crate::Result;
 use crate::common::PCoords;
 use crate::common::points::dist;
-use crate::geom2::curve2::CurveStation2;
-use crate::geom2::{Aabb2, Curve2, Iso2};
+use crate::geom2::polyline2::CurveStation2;
+use crate::geom2::{Aabb2, Iso2, Polyline2};
 use crate::io::{read_tc_curves2_file, write_tc_curves2_file};
 use std::path::Path;
 
-/// A `CurveGroup2` is a collection of disjoint `Curve2` polylines treated as a single rigid
+/// A `CurveGroup2` is a collection of disjoint `Polyline2` polylines treated as a single rigid
 /// entity, such as the loops and open segments produced by a planar section of a `Mesh3`.
 ///
-/// Where a `Curve2` is a single connected polyline, a group holds any number of them, closed or
+/// Where a `Polyline2` is a single connected polyline, a group holds any number of them, closed or
 /// open in any mixture, and answers the whole-entity questions that treating them one at a time
 /// would get wrong: the bounding box of everything, the closest position on *any* member, and a
 /// rigid transform applied to all of them together. It plays the same role for curves that a
@@ -25,7 +25,7 @@ use std::path::Path;
 /// handle a state that means nothing.
 #[derive(Clone)]
 pub struct CurveGroup2 {
-    curves: Vec<Curve2>,
+    curves: Vec<Polyline2>,
 }
 
 impl CurveGroup2 {
@@ -39,7 +39,7 @@ impl CurveGroup2 {
     /// * `curves`: the member curves. At least one is required.
     ///
     /// returns: Result<CurveGroup2, Box<dyn Error, Global>>
-    pub fn new(curves: Vec<Curve2>) -> Result<Self> {
+    pub fn new(curves: Vec<Polyline2>) -> Result<Self> {
         if curves.is_empty() {
             return Err("a curve group must have at least one member curve".into());
         }
@@ -48,12 +48,12 @@ impl CurveGroup2 {
     }
 
     /// The member curves, in member order.
-    pub fn curves(&self) -> &[Curve2] {
+    pub fn curves(&self) -> &[Polyline2] {
         &self.curves
     }
 
     /// Consumes the group and returns its member curves, in member order.
-    pub fn into_curves(self) -> Vec<Curve2> {
+    pub fn into_curves(self) -> Vec<Polyline2> {
         self.curves
     }
 
@@ -71,7 +71,7 @@ impl CurveGroup2 {
     /// member in the order the file stores them.
     ///
     /// This is the counterpart of [`CurveGroup2::save_tccurve2`], and it also reads a file written
-    /// by [`Curve2::save_tccurve2`], which arrives as a group of one.
+    /// by [`Polyline2::save_tccurve2`], which arrives as a group of one.
     ///
     /// # Failure
     ///
@@ -135,13 +135,13 @@ impl CurveGroup2 {
     /// curves. This reassembles a section through separately meshed but touching patches into the
     /// loops and strands it describes.
     ///
-    /// This is [`Curve2::chain_merge`] applied to the members: repeatedly, the pair of open
+    /// This is [`Polyline2::chain_merge`] applied to the members: repeatedly, the pair of open
     /// members with the smallest distance from the end of one to the start of the other is
     /// joined end-to-start, until no pair is within `max_dist`. Only end-to-start joins are made,
     /// so every member keeps its direction and no member is reversed. Closed members take no
     /// part and pass through unchanged. A chain whose last vertex comes within the first member's
     /// tolerance of its first vertex becomes a closed curve; a chain that stops
-    /// short of that stays open, and [`Curve2::closed_within`] is the way to close it across a
+    /// short of that stays open, and [`Polyline2::closed_within`] is the way to close it across a
     /// larger gap.
     ///
     /// The result has one member for each remaining chain, so a section through a part with a
@@ -154,7 +154,7 @@ impl CurveGroup2 {
     ///
     /// returns: `Result<CurveGroup2>`
     pub fn chain_merged(&self, max_dist: Option<f64>) -> Result<Self> {
-        Self::new(Curve2::chain_merge(self.curves.clone(), max_dist)?)
+        Self::new(Polyline2::chain_merge(self.curves.clone(), max_dist)?)
     }
 
     /// Returns a new group with every member transformed by the isometry. Member order is
@@ -170,10 +170,10 @@ impl CurveGroup2 {
     }
 }
 
-impl From<Curve2> for CurveGroup2 {
+impl From<Polyline2> for CurveGroup2 {
     /// Wraps a single curve as a group of one, which is what alignment against a lone curve
     /// uses. Infallible because the one-member group is always valid.
-    fn from(curve: Curve2) -> Self {
+    fn from(curve: Polyline2) -> Self {
         Self {
             curves: vec![curve],
         }
@@ -188,19 +188,20 @@ mod tests {
 
     /// A closed unit square with its lower-left corner at (x0, y0), wound counter-clockwise,
     /// with a length of 4.
-    fn square_at(x0: f64, y0: f64) -> Curve2 {
+    fn square_at(x0: f64, y0: f64) -> Polyline2 {
         let points = [
             Point2::new(x0, y0),
             Point2::new(x0 + 1.0, y0),
             Point2::new(x0 + 1.0, y0 + 1.0),
             Point2::new(x0, y0 + 1.0),
         ];
-        Curve2::from_points(&points, 1e-8, true).unwrap()
+        Polyline2::from_points(&points, 1e-8, true).unwrap()
     }
 
     /// An open two-vertex segment from (0, 5) to (1, 5).
-    fn segment() -> Curve2 {
-        Curve2::from_points(&[Point2::new(0.0, 5.0), Point2::new(1.0, 5.0)], 1e-8, false).unwrap()
+    fn segment() -> Polyline2 {
+        Polyline2::from_points(&[Point2::new(0.0, 5.0), Point2::new(1.0, 5.0)], 1e-8, false)
+            .unwrap()
     }
 
     /// A path in the temp directory, tagged so concurrent tests cannot collide on it.
@@ -210,7 +211,7 @@ mod tests {
 
     /// The four sides of a unit square, listed out of order as separate open members. Each side is
     /// shortened by `gap` at its end so that consecutive sides do not quite touch.
-    fn square_sides_with_gap(gap: f64) -> Vec<Curve2> {
+    fn square_sides_with_gap(gap: f64) -> Vec<Polyline2> {
         let corners = [
             Point2::new(0.0, 0.0),
             Point2::new(1.0, 0.0),
@@ -222,7 +223,7 @@ mod tests {
                 let a = corners[i];
                 let b = corners[(i + 1) % 4];
                 let end = a + (b - a) * (1.0 - gap);
-                Curve2::from_points(&[a, end], 1e-8, false).unwrap()
+                Polyline2::from_points(&[a, end], 1e-8, false).unwrap()
             })
             .collect::<Vec<_>>();
         sides.swap(0, 2);
@@ -354,8 +355,8 @@ mod tests {
         let path = temp_path("refuse_single");
         group.save_tccurve2(&path, 1e-6)?;
 
-        // Matched rather than unwrapped: `Curve2` is not `Debug`, so `unwrap_err` will not compile.
-        let refused = Curve2::load_tccurve2(&path).is_err();
+        // Matched rather than unwrapped: `Polyline2` is not `Debug`, so `unwrap_err` will not compile.
+        let refused = Polyline2::load_tccurve2(&path).is_err();
         assert!(refused, "a two-curve file must not read back as one curve");
 
         let _ = std::fs::remove_file(&path);

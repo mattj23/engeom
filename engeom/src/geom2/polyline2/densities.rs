@@ -2,10 +2,10 @@
 
 use crate::common::DiscreteDomain;
 use crate::geom2::LineOps2;
-use crate::{Curve2, Line2, Point2, Series1, Vector2};
+use crate::{Line2, Point2, Polyline2, Series1, Vector2};
 use parry2d_f64::partitioning::TraversalAction;
 
-impl Curve2 {
+impl Polyline2 {
     /// Calculates a `Series1` of the density of directional traversal along a given direction.
     ///
     /// Provide a parameterized line that defines the direction of interest. Imagine that the curve
@@ -54,7 +54,7 @@ impl Curve2 {
     }
 }
 
-fn y_dist(curve: &Curve2, x0: f64, x1: f64) -> f64 {
+fn y_dist(curve: &Polyline2, x0: f64, x1: f64) -> f64 {
     let mut candidates = Vec::new();
     curve.shape.bvh().traverse(|node| {
         if let Some(data) = node.leaf_data() {
@@ -113,20 +113,20 @@ mod tests {
     #[test]
     fn y_dist_vertical() {
         let points = sample_points(&[(0.0, 0.0), (1.0, 0.0), (1.0, 2.0), (2.0, 2.0)]);
-        let curve = Curve2::from_points(&points, 0.01, false).unwrap();
+        let curve = Polyline2::from_points(&points, 0.01, false).unwrap();
         assert_abs_diff_eq!(y_dist(&curve, 0.5, 1.5), 2.0);
     }
 
     #[test]
     fn y_dist_diagonal() {
         let points = sample_points(&[(0.0, 0.0), (2.0, 2.0)]);
-        let curve = Curve2::from_points(&points, 0.01, false).unwrap();
+        let curve = Polyline2::from_points(&points, 0.01, false).unwrap();
         assert_abs_diff_eq!(y_dist(&curve, 0.5, 1.5), 1.0);
     }
 
     /// The y-extent of the curve inside the vertical band, computed by clipping each edge in its
     /// own parameter rather than by intersecting lines, so it shares no branch with `y_dist`.
-    fn manual_y_dist(curve: &Curve2, x0: f64, x1: f64) -> f64 {
+    fn manual_y_dist(curve: &Polyline2, x0: f64, x1: f64) -> f64 {
         let mut sum = 0.0;
         for i in 0..curve.points().len() - 1 {
             let p0 = curve.points()[i];
@@ -162,7 +162,7 @@ mod tests {
         // against the near wall instead measures from x = 0.5 rather than x = 1.5 and reports
         // 0.375, which is what this did before the clip was made side aware.
         let points = sample_points(&[(1.6, 0.0), (0.8, 1.0)]);
-        let curve = Curve2::from_points(&points, 1e-9, false).unwrap();
+        let curve = Polyline2::from_points(&points, 1e-9, false).unwrap();
 
         assert_abs_diff_eq!(y_dist(&curve, 0.5, 1.5), 0.875, epsilon = 1e-12);
     }
@@ -189,7 +189,7 @@ mod tests {
 
         let mut nonzero = 0;
         for points in cases {
-            let curve = Curve2::from_points(&sample_points(&points), 1e-9, false).unwrap();
+            let curve = Polyline2::from_points(&sample_points(&points), 1e-9, false).unwrap();
 
             // Bands of several widths, swept across the curve and past both ends of it
             for width in [0.05, 0.37, 1.0, 3.0] {
@@ -220,7 +220,7 @@ mod tests {
         // wanders across it. Which axis that is comes from the line: the curve is reoriented so
         // that the line direction becomes +Y, so a line along +X totals the curve's X travel.
         let points = sample_points(&[(0.0, 0.0), (2.0, 1.0), (0.5, 2.0), (3.0, 3.5), (1.0, 4.0)]);
-        let curve = Curve2::from_points(&points, 1e-9, false).unwrap();
+        let curve = Polyline2::from_points(&points, 1e-9, false).unwrap();
 
         let travel = |axis: fn(&Point2) -> f64| -> f64 {
             (0..curve.points().len() - 1)
@@ -247,7 +247,7 @@ mod tests {
     #[test]
     fn directional_density() {
         let points = sample_points(&[(0.0, 0.0), (0.0, 1.0), (2.0, 1.0), (2.0, 2.0)]);
-        let curve = Curve2::from_points(&points, 0.01, false).unwrap();
+        let curve = Polyline2::from_points(&points, 0.01, false).unwrap();
         let line = Line2::new([0.0, 0.0].into(), Vector2::x());
         let density = curve.directional_density(&line, 0.1, 0.1);
 

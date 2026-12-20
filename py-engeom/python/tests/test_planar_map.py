@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy
 import pytest
 
-from engeom.geom2 import Curve2, Line2, Point2, Segment2, SurfacePoint2, Vector2
+from engeom.geom2 import Polyline2, Line2, Point2, Segment2, SurfacePoint2, Vector2
 from engeom.geom3 import (
     Curve3,
     Line3,
@@ -154,7 +154,7 @@ def test_directions_along_the_normal_raise():
 
 def test_curves_round_trip_and_keep_closure():
     m = PlanarMap.from_plane(tilted_plane())
-    square = Curve2(numpy.array([[0, 0], [2, 0], [2, 1], [0, 1]], dtype=float), tol=1e-9, force_closed=True)
+    square = Polyline2(numpy.array([[0, 0], [2, 0], [2, 1], [0, 1]], dtype=float), tol=1e-9, force_closed=True)
     assert square.is_closed
 
     lifted = m.curve_to_3d(square)

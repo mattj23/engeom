@@ -61,7 +61,7 @@ The most commonly used types are re-exported directly from the crate root:
 
 ```rust
 use engeom::{Point3, Vector3, SurfacePoint3, Plane3, Mesh3};
-use engeom::{Point2, Vector2, SurfacePoint2, Circle2, Curve2};
+use engeom::{Point2, Vector2, SurfacePoint2, Circle2, Polyline2};
 ```
 
 The library builds on [nalgebra](https://docs.rs/nalgebra/latest/nalgebra/) (via the `parry` physics libraries) for its core linear

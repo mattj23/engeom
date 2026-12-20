@@ -1,13 +1,13 @@
 //! This module contains tools for perform GD&T line profiles on 2D curves. It relies on the
-//! `Curve2` construct from the `geom2` module as a way of representing the nominal geometry, and
-//! can represent actual geometry using either `Curve2` or a slice of `Point2` points.
+//! `Polyline2` construct from the `geom2` module as a way of representing the nominal geometry, and
+//! can represent actual geometry using either `Polyline2` or a slice of `Point2` points.
 //! Currently, this module is based on the ASME Y14.5 standard for line profiles, but eventually
 //! if I acquire a copy of the ISO specification, I will implement that as well.
 //!
 use crate::common::Interval;
 use crate::geom2::UnitVec2;
 use crate::metrology::{SurfaceDeviation2, SurfaceDeviationSet2};
-use crate::{Curve2, CurveStation2, IntervalOps, Point2, SurfacePoint2};
+use crate::{CurveStation2, IntervalOps, Point2, Polyline2, SurfacePoint2};
 
 pub fn point_curve2_deviation(station: &CurveStation2, point: &Point2) -> SurfaceDeviation2 {
     // TODO: is there a better way to handle corners?
@@ -28,7 +28,7 @@ pub fn point_curve2_deviation(station: &CurveStation2, point: &Point2) -> Surfac
 }
 
 pub fn line_surface_deviations(
-    nominal: &Curve2,
+    nominal: &Polyline2,
     actual: &[Point2],
     interval: Option<Interval>,
 ) -> SurfaceDeviationSet2 {

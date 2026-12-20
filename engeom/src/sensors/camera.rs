@@ -283,7 +283,7 @@ impl Camera {
     /// input itself was a single visible point.
     ///
     /// The result contains raw points because a polyline seen nearly edge-on can project to fewer
-    /// than two distinct pixels, which `Curve2` does not accept. Whether a projected run is closed
+    /// than two distinct pixels, which `Polyline2` does not accept. Whether a projected run is closed
     /// is also a property of the input rather than the projection.
     ///
     /// A closed polyline must repeat its first point as its last. If such a polyline is clipped

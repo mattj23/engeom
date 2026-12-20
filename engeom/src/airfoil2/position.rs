@@ -2,7 +2,7 @@
 //! airfoil sides based on the different methods
 
 use crate::common::Intersection;
-use crate::{Circle2, Curve2, CurveStation2, SurfacePoint2};
+use crate::{Circle2, CurveStation2, Polyline2, SurfacePoint2};
 use std::cmp::Ordering;
 
 /// Locate a station on `target` by intersecting it with a circle centered at one of the camber
@@ -15,8 +15,8 @@ use std::cmp::Ordering;
 /// of the edge nearest the edge feature.
 pub fn pos_radius<'a>(
     value: f64,
-    camber: &Curve2,
-    target: &'a Curve2,
+    camber: &Polyline2,
+    target: &'a Polyline2,
 ) -> Option<CurveStation2<'a>> {
     let center = if value >= 0.0 {
         camber.at_front().point()
@@ -46,8 +46,8 @@ pub fn pos_radius<'a>(
 /// intersect `target`. The intersection nearest the camber station is returned.
 pub fn pos_camber<'a>(
     value: f64,
-    camber: &Curve2,
-    target: &'a Curve2,
+    camber: &Polyline2,
+    target: &'a Polyline2,
 ) -> Option<CurveStation2<'a>> {
     let l = if value >= 0.0 {
         value
@@ -66,8 +66,8 @@ pub fn pos_camber<'a>(
 /// Returns `None` if the orthogonal line at the offset position does not intersect `target`.
 pub fn pos_offset<'a>(
     value: f64,
-    camber: &Curve2,
-    target: &'a Curve2,
+    camber: &Polyline2,
+    target: &'a Polyline2,
 ) -> Option<CurveStation2<'a>> {
     let edge = if value >= 0.0 {
         camber.at_front()
@@ -79,7 +79,10 @@ pub fn pos_offset<'a>(
     closest_orthogonal_hit(&sp, target)
 }
 
-fn closest_orthogonal_hit<'a>(sp: &SurfacePoint2, target: &'a Curve2) -> Option<CurveStation2<'a>> {
+fn closest_orthogonal_hit<'a>(
+    sp: &SurfacePoint2,
+    target: &'a Polyline2,
+) -> Option<CurveStation2<'a>> {
     let hits = target.intersections_with_line(sp);
     let (t, _) = hits
         .into_iter()

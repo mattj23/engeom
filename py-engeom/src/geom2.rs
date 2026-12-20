@@ -1999,17 +1999,17 @@ impl From<engeom::CurveStation2<'_>> for CurveStation2 {
 }
 
 #[pyclass(from_py_object, module = "engeom.geom2")]
-pub struct Curve2 {
-    inner: engeom::Curve2,
+pub struct Polyline2 {
+    inner: engeom::Polyline2,
     points: Option<Py<PyArray2<f64>>>,
 }
 
-impl Curve2 {
-    pub fn get_inner(&self) -> &engeom::Curve2 {
+impl Polyline2 {
+    pub fn get_inner(&self) -> &engeom::Polyline2 {
         &self.inner
     }
 
-    pub fn from_inner(inner: engeom::Curve2) -> Self {
+    pub fn from_inner(inner: engeom::Polyline2) -> Self {
         Self {
             inner,
             points: None,
@@ -2017,7 +2017,7 @@ impl Curve2 {
     }
 }
 
-impl Clone for Curve2 {
+impl Clone for Polyline2 {
     fn clone(&self) -> Self {
         Self {
             inner: self.inner.clone(),
@@ -2027,7 +2027,7 @@ impl Clone for Curve2 {
 }
 
 #[pymethods]
-impl Curve2 {
+impl Polyline2 {
     #[getter]
     fn points<'py>(&mut self, py: Python<'py>) -> &Bound<'py, PyArray2<f64>> {
         if self.points.is_none() {
@@ -2063,11 +2063,11 @@ impl Curve2 {
                 .map(|(p, n)| engeom::SurfacePoint2::new_normalize(*p, *n))
                 .collect::<Vec<_>>();
 
-            engeom::Curve2::from_surf_points(&surf_points, tol, force_closed)
+            engeom::Polyline2::from_surf_points(&surf_points, tol, force_closed)
         } else if hull_ccw {
-            engeom::Curve2::from_points_ccw(&points, tol, force_closed)
+            engeom::Polyline2::from_points_ccw(&points, tol, force_closed)
         } else {
-            engeom::Curve2::from_points(&points, tol, force_closed)
+            engeom::Polyline2::from_points(&points, tol, force_closed)
         }
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
 
@@ -2253,8 +2253,8 @@ impl Curve2 {
 
     #[staticmethod]
     fn load_tccurve2(path: PathBuf) -> PyResult<Self> {
-        let curve =
-            engeom::Curve2::load_tccurve2(&path).map_err(|e| PyIOError::new_err(e.to_string()))?;
+        let curve = engeom::Polyline2::load_tccurve2(&path)
+            .map_err(|e| PyIOError::new_err(e.to_string()))?;
         Ok(Self::from_inner(curve))
     }
 
@@ -2266,7 +2266,7 @@ impl Curve2 {
 
     fn __repr__(&self) -> String {
         format!(
-            "<Curve2 n={}, l={} ({})>",
+            "<Polyline2 n={}, l={} ({})>",
             self.inner.points().len(),
             self.inner.length(),
             if self.inner.is_closed() {
@@ -2301,7 +2301,7 @@ impl CurveGroup2 {
 #[pymethods]
 impl CurveGroup2 {
     #[new]
-    fn new(curves: Vec<Curve2>) -> PyResult<Self> {
+    fn new(curves: Vec<Polyline2>) -> PyResult<Self> {
         let inner =
             engeom::CurveGroup2::new(curves.iter().map(|c| c.get_inner().clone()).collect())
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
@@ -2309,11 +2309,11 @@ impl CurveGroup2 {
     }
 
     #[getter]
-    fn curves(&self) -> Vec<Curve2> {
+    fn curves(&self) -> Vec<Polyline2> {
         self.inner
             .curves()
             .iter()
-            .map(|c| Curve2::from_inner(c.clone()))
+            .map(|c| Polyline2::from_inner(c.clone()))
             .collect()
     }
 
@@ -2336,7 +2336,9 @@ impl CurveGroup2 {
             let mut picked = Vec::with_capacity(indices.slicelength);
             let mut i = indices.start;
             for _ in 0..indices.slicelength {
-                picked.push(Curve2::from_inner(self.inner.curves()[i as usize].clone()));
+                picked.push(Polyline2::from_inner(
+                    self.inner.curves()[i as usize].clone(),
+                ));
                 i += indices.step;
             }
             return picked.into_bound_py_any(py);
@@ -2348,7 +2350,7 @@ impl CurveGroup2 {
         if i < 0 || i >= n {
             return Err(PyIndexError::new_err("curve group index out of range"));
         }
-        Curve2::from_inner(self.inner.curves()[i as usize].clone()).into_bound_py_any(py)
+        Polyline2::from_inner(self.inner.curves()[i as usize].clone()).into_bound_py_any(py)
     }
 
     fn __iter__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyIterator>> {

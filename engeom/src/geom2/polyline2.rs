@@ -22,19 +22,19 @@ mod utilities;
 
 pub use partitioning::CurvePartitioner2;
 
-/// Construct a `Result<Curve2>` from any number of `(x, y)` tuples.
+/// Construct a `Result<Polyline2>` from any number of `(x, y)` tuples.
 ///
 /// By default this uses `tol = 1e-6` and `force_closed = false`.
 /// You can also provide explicit settings with:
-/// `curve2!(tol: <f64>, closed: <bool>; (x0, y0), (x1, y1), ...)`.
+/// `polyline2!(tol: <f64>, closed: <bool>; (x0, y0), (x1, y1), ...)`.
 #[macro_export]
-macro_rules! curve2 {
+macro_rules! polyline2 {
     (tol: $tol:expr, closed: $closed:expr; $(($x:expr, $y:expr)),* $(,)?) => {{
         let points = vec![$($crate::Point2::new(($x) as f64, ($y) as f64)),*];
-        $crate::Curve2::from_points(&points, $tol, $closed)
+        $crate::Polyline2::from_points(&points, $tol, $closed)
     }};
     ($(($x:expr, $y:expr)),* $(,)?) => {{
-        $crate::curve2!(tol: 1e-6, closed: false; $(($x, $y)),*)
+        $crate::polyline2!(tol: 1e-6, closed: false; $(($x, $y)),*)
     }};
 }
 
@@ -61,7 +61,7 @@ pub struct CurveStation2<'a> {
     fraction: f64,
 
     /// A reference back to the original curve for computing other properties efficiently.
-    curve: &'a Curve2,
+    curve: &'a Polyline2,
 }
 
 impl<'a> CurveStation2<'a> {
@@ -70,7 +70,7 @@ impl<'a> CurveStation2<'a> {
         direction: UnitVec2,
         index: usize,
         fraction: f64,
-        curve: &'a Curve2,
+        curve: &'a Polyline2,
     ) -> Self {
         Self {
             point,
@@ -245,11 +245,11 @@ impl PCoords<2> for CurveStation2<'_> {
     }
 }
 
-/// A Curve2 is a 2-dimensional polygonal chain in which its points are connected. It optionally
+/// A Polyline2 is a 2-dimensional polygonal chain in which its points are connected. It optionally
 /// may include normals. This struct and its methods allow for convenient handling of distance
 /// searches, transformations, resampling, and splitting.
 #[derive(Clone, Serialize, Deserialize)]
-pub struct Curve2 {
+pub struct Polyline2 {
     shape: Polyline,
 
     /// These will be the lengths of each vertex along the curve, where the first length is 0.0,
@@ -260,7 +260,7 @@ pub struct Curve2 {
     tol: f64,
 }
 
-impl Curve2 {
+impl Polyline2 {
     /// Returns a slice of all vertex positions in the curve, in order.
     pub fn points(&self) -> &[Point2] {
         points2_from_parry(self.shape.vertices())
@@ -276,7 +276,7 @@ impl Curve2 {
         Aabb2::from_parry(self.shape.local_aabb())
     }
 
-    /// Builds a Curve2 from a sequence of points. The points will be de-duplicated within the
+    /// Builds a Polyline2 from a sequence of points. The points will be de-duplicated within the
     /// tolerance.  If the first and last points are within the tolerance *or* the `force_closed`
     /// flag is set the curve will be considered closed.
     pub fn from_points(points: &[Point2], tol: f64, force_closed: bool) -> Result<Self> {
@@ -308,7 +308,7 @@ impl Curve2 {
             lengths.push(d + lengths.last().unwrap_or(&0.0));
         }
 
-        Ok(Curve2 {
+        Ok(Polyline2 {
             shape: line,
             lengths,
             is_closed,
@@ -316,7 +316,7 @@ impl Curve2 {
         })
     }
 
-    /// Create a `Curve2` from a sequence of points, but ensure that the curve is oriented such
+    /// Create a `Polyline2` from a sequence of points, but ensure that the curve is oriented such
     /// that the points are in counter-clockwise order compared to their convex hull.  This is
     /// useful for enforcing that a closed curve is oriented so that the normals are pointing
     /// outwards.
@@ -334,7 +334,7 @@ impl Curve2 {
     /// * `force_closed`: If true, the curve will be closed even if the first and last points are
     ///   not within the tolerance of each other
     ///
-    /// returns: Result<Curve2, Box<dyn Error, Global>>
+    /// returns: Result<Polyline2, Box<dyn Error, Global>>
     pub fn from_points_ccw(points: &[Point2], tol: f64, force_closed: bool) -> Result<Self> {
         let mut d_sum = 0;
         let hull = convex_hull_2d(points);
@@ -345,14 +345,14 @@ impl Curve2 {
         }
 
         if d_sum > 0 {
-            Curve2::from_points(points, tol, force_closed)
+            Polyline2::from_points(points, tol, force_closed)
         } else {
             let points2 = points.iter().rev().copied().collect::<Vec<_>>();
-            Curve2::from_points(&points2, tol, force_closed)
+            Polyline2::from_points(&points2, tol, force_closed)
         }
     }
 
-    /// Builds a Curve2 from a sequence of SurfacePoints. The points will be de-duplicated within
+    /// Builds a Polyline2 from a sequence of SurfacePoints. The points will be de-duplicated within
     /// the tolerance.  The direction of the curve will be such that the majority of the normals
     /// are pointing in the same half-space as the corresponding normals of the curve.  This is not
     /// a guarantee that the normals of the surface points will all match the normals of the curve.
@@ -536,7 +536,7 @@ impl Curve2 {
     /// The signed area enclosed by a closed curve, computed with the shoelace formula.
     ///
     /// The sign carries the winding: positive for a counter-clockwise loop and negative for a
-    /// clockwise one, so a curve built with [`Curve2::from_points_ccw`] always reports a value
+    /// clockwise one, so a curve built with [`Polyline2::from_points_ccw`] always reports a value
     /// that is not negative. A self-intersecting loop is not rejected; its lobes add or cancel
     /// according to their own winding, as the formula dictates.
     ///
@@ -553,7 +553,7 @@ impl Curve2 {
     }
 
     /// The area enclosed by a closed curve, regardless of its winding direction. This is the
-    /// magnitude of [`Curve2::signed_area`].
+    /// magnitude of [`Polyline2::signed_area`].
     ///
     /// returns: `Some(area)` for a closed curve or `None` for an open curve, which encloses
     /// nothing
@@ -565,7 +565,7 @@ impl Curve2 {
     /// of the enclosed region taken as a uniform lamina. It is not the mean of the vertices, and
     /// it does not depend on how densely the loop is sampled.
     ///
-    /// The result is the same for either winding direction. Like [`Curve2::signed_area`], the
+    /// The result is the same for either winding direction. Like [`Polyline2::signed_area`], the
     /// sum is taken relative to the first vertex to keep its precision far from the origin.
     ///
     /// returns: `Some(centroid)` for a closed curve with nonzero area. An open curve encloses
@@ -599,7 +599,7 @@ impl Curve2 {
     ///
     /// * `max_gap`: the largest end-to-start distance which may be bridged
     ///
-    /// returns: `Result<Curve2>`, which is an error reporting the actual gap if it exceeds
+    /// returns: `Result<Polyline2>`, which is an error reporting the actual gap if it exceeds
     /// `max_gap`
     pub fn closed_within(&self, max_gap: f64) -> Result<Self> {
         if self.is_closed {
@@ -614,7 +614,7 @@ impl Curve2 {
             .into());
         }
 
-        Curve2::from_points(self.points(), self.tol, true)
+        Polyline2::from_points(self.points(), self.tol, true)
     }
 
     /// Clones and reverses the curve, such that the first point becomes the last point, and the
@@ -622,7 +622,7 @@ impl Curve2 {
     pub fn reversed(&self) -> Self {
         let mut points = self.clone_points();
         points.reverse();
-        Curve2::from_points(&points, self.tol, false).unwrap()
+        Polyline2::from_points(&points, self.tol, false).unwrap()
     }
 
     /// The convex hull of the curve's vertices, as the hull's own points wound
@@ -650,21 +650,21 @@ impl Curve2 {
     ///
     /// * `other`: the curve to extend this curve with
     ///
-    /// returns: Result<Curve2, Box<dyn Error, Global>>
+    /// returns: Result<Polyline2, Box<dyn Error, Global>>
     ///
     /// # Examples
     ///
     /// ```
     ///
     /// ```
-    pub fn new_appended(&self, other: &Curve2) -> Result<Self> {
+    pub fn new_appended(&self, other: &Polyline2) -> Result<Self> {
         if self.is_closed || other.is_closed {
             return Err("Cannot extend a closed curve".into());
         }
 
         let mut points = self.clone_points();
         points.extend(other.clone_points());
-        Curve2::from_points(&points, self.tol, false)
+        Polyline2::from_points(&points, self.tol, false)
     }
 
     /// Simplify a curve by removing points such that the largest difference between the new curve
@@ -676,10 +676,10 @@ impl Curve2 {
     /// * `tol`: The maximum allowable distance between any point on the old curve and its closest
     ///   projection onto the new curve
     ///
-    /// returns: Curve2
+    /// returns: Polyline2
     pub fn simplify(&self, tol: f64) -> Self {
         let new_points = ramer_douglas_peucker(self.points(), tol);
-        Curve2::from_points(&new_points, self.tol, self.is_closed).unwrap()
+        Polyline2::from_points(&new_points, self.tol, self.is_closed).unwrap()
     }
 
     /// Resample the curve using the specified mode. This will return a new curve.
@@ -689,7 +689,7 @@ impl Curve2 {
     /// * `mode`: the resampling mode to use, which can be by count, by spacing, or by maximum
     ///   allowable spacing.
     ///
-    /// returns: Result<Curve2, Box<dyn Error, Global>>
+    /// returns: Result<Polyline2, Box<dyn Error, Global>>
     ///
     /// # Examples
     ///
@@ -705,8 +705,8 @@ impl Curve2 {
     }
 
     /// Returns an iterator over `CurveStation2` values at each vertex of the curve, in order.
-    pub fn iter(&self) -> Curve2Iterator<'_> {
-        Curve2Iterator {
+    pub fn iter(&self) -> Polyline2Iterator<'_> {
+        Polyline2Iterator {
             curve: self,
             index: 0,
         }
@@ -718,7 +718,7 @@ impl Curve2 {
     ///
     /// * `transform`:
     ///
-    /// returns: Curve2
+    /// returns: Polyline2
     ///
     /// # Examples
     ///
@@ -727,7 +727,7 @@ impl Curve2 {
     /// ```
     pub fn new_transformed_by(&self, transform: &Iso2) -> Self {
         let points = transform_points(self.points(), transform);
-        Curve2::from_points(&points, self.tol, self.is_closed).unwrap()
+        Polyline2::from_points(&points, self.tol, self.is_closed).unwrap()
     }
 
     /// Create a new curve which is the result of offsetting the vertices of this curve by the
@@ -745,7 +745,7 @@ impl Curve2 {
     ///
     /// * `offset`: the offset distance to apply to the vertices of the curve
     ///
-    /// returns: Result<Curve2, Box<dyn Error, Global>>
+    /// returns: Result<Polyline2, Box<dyn Error, Global>>
     ///
     /// # Examples
     ///
@@ -760,7 +760,7 @@ impl Curve2 {
             new_points.push(offset_point);
         }
 
-        Curve2::from_points(&new_points, self.tol, self.is_closed)
+        Polyline2::from_points(&new_points, self.tol, self.is_closed)
     }
 
     /// Create a new curve which is the result of offsetting the segments of this curve by the
@@ -779,7 +779,7 @@ impl Curve2 {
     ///
     /// * `offset`: the offset distance to apply to the segments of the curve
     ///
-    /// returns: Result<Curve2, Box<dyn Error, Global>>
+    /// returns: Result<Polyline2, Box<dyn Error, Global>>
     ///
     /// # Examples
     ///
@@ -820,7 +820,7 @@ impl Curve2 {
             new_points.push(new_segments.last().unwrap().b);
         }
 
-        Curve2::from_points(&new_points, self.tol, self.is_closed)
+        Polyline2::from_points(&new_points, self.tol, self.is_closed)
     }
 
     /// Get the total turning angle of the curve. A closed curve will return a value of either +2π
@@ -981,7 +981,7 @@ impl Curve2 {
     }
 }
 
-impl Intersection<&Circle2, Vec<Point2>> for Curve2 {
+impl Intersection<&Circle2, Vec<Point2>> for Polyline2 {
     /// Computes a set of intersections between this curve and a circle.  The result is a list of
     /// points which are on both the curve and the circle.
     ///
@@ -1012,12 +1012,12 @@ impl Intersection<&Circle2, Vec<Point2>> for Curve2 {
     }
 }
 
-pub struct Curve2Iterator<'a> {
-    curve: &'a Curve2,
+pub struct Polyline2Iterator<'a> {
+    curve: &'a Polyline2,
     index: usize,
 }
 
-impl<'a> Iterator for Curve2Iterator<'a> {
+impl<'a> Iterator for Polyline2Iterator<'a> {
     type Item = CurveStation2<'a>;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -1031,12 +1031,12 @@ impl<'a> Iterator for Curve2Iterator<'a> {
     }
 }
 
-fn resample_by_max_spacing(curve: &Curve2, max_spacing: f64) -> Result<Curve2> {
+fn resample_by_max_spacing(curve: &Polyline2, max_spacing: f64) -> Result<Polyline2> {
     let n = (curve.length() / max_spacing).ceil() as usize;
     resample_by_count(curve, n.max(2))
 }
 
-fn resample_by_spacing(curve: &Curve2, spacing: f64) -> Result<Curve2> {
+fn resample_by_spacing(curve: &Polyline2, spacing: f64) -> Result<Polyline2> {
     let mut positions = Vec::new();
     let mut length = 0.0;
     while length < curve.length() {
@@ -1052,7 +1052,7 @@ fn resample_by_spacing(curve: &Curve2, spacing: f64) -> Result<Curve2> {
     resample_at_positions(curve, &positions)
 }
 
-fn resample_by_count(curve: &Curve2, count: usize) -> Result<Curve2> {
+fn resample_by_count(curve: &Polyline2, count: usize) -> Result<Polyline2> {
     if count < 2 {
         return Err("Must have a count of at least 2".into());
     }
@@ -1064,12 +1064,12 @@ fn resample_by_count(curve: &Curve2, count: usize) -> Result<Curve2> {
     resample_at_positions(curve, &positions)
 }
 
-fn resample_at_positions(curve: &Curve2, positions: &[f64]) -> Result<Curve2> {
+fn resample_at_positions(curve: &Polyline2, positions: &[f64]) -> Result<Polyline2> {
     let mut points = Vec::new();
     for p in positions {
         points.push(curve.at_length(*p).unwrap().point);
     }
-    Curve2::from_points(&points, curve.tol, curve.is_closed)
+    Polyline2::from_points(&points, curve.tol, curve.is_closed)
 }
 
 /// Generates the vertex between two offset segments, which is the point at the intersection of the
@@ -1136,7 +1136,7 @@ pub mod tests {
     // --- The convex hull of a curve ----------------------------------------------------------
     //
     // `make_hull` is the only place a parry type is returned from engeom's public API and read by
-    // a live consumer: `py-engeom` unwraps it into a numpy array for `Curve2.make_hull()`. The
+    // a live consumer: `py-engeom` unwraps it into a numpy array for `Polyline2.make_hull()`. The
     // winding it comes back in is parry's, documented as counter-clockwise since 0.8.0, and the
     // same contract as `convex_hull_2d`; see contract 4 in PARRY_MIGRATION.md.
 
@@ -1153,8 +1153,8 @@ pub mod tests {
 
     /// A curve that dents inward, so that some of its vertices are strictly inside the hull and
     /// the hull is not just the vertex list back again.
-    fn dented_ring() -> Curve2 {
-        curve2!(tol: 1e-9, closed: true;
+    fn dented_ring() -> Polyline2 {
+        polyline2!(tol: 1e-9, closed: true;
             (0, 0), (4, 0), (4, 2), (2, 1), (0, 2)
         )
         .unwrap()
@@ -1235,7 +1235,7 @@ pub mod tests {
     #[test]
     fn closed_within_bridges_a_gap_inside_the_limit() {
         // An open square missing its last side has ends one unit apart.
-        let c = curve2!((0, 0), (1, 0), (1, 1), (0, 1)).unwrap();
+        let c = polyline2!((0, 0), (1, 0), (1, 1), (0, 1)).unwrap();
         assert!(!c.is_closed());
 
         let closed = c.closed_within(1.0).unwrap();
@@ -1248,7 +1248,7 @@ pub mod tests {
 
     #[test]
     fn closed_within_refuses_a_gap_beyond_the_limit() {
-        let c = curve2!((0, 0), (1, 0), (1, 1), (0, 1)).unwrap();
+        let c = polyline2!((0, 0), (1, 0), (1, 1), (0, 1)).unwrap();
         let err = match c.closed_within(0.5) {
             Ok(_) => panic!("a gap of 1 must not close within 0.5"),
             Err(e) => e.to_string(),
@@ -1265,7 +1265,7 @@ pub mod tests {
 
     #[test]
     fn closed_within_leaves_a_closed_curve_alone() {
-        let c = curve2!(tol: 1e-6, closed: true; (0, 0), (1, 0), (1, 1), (0, 1)).unwrap();
+        let c = polyline2!(tol: 1e-6, closed: true; (0, 0), (1, 0), (1, 1), (0, 1)).unwrap();
         let again = c.closed_within(0.0).unwrap();
         assert!(again.is_closed());
         assert_eq!(again.count(), c.count());
@@ -1282,8 +1282,8 @@ pub mod tests {
         let ccw = sample_points(&[(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (1.0, 0.75), (0.0, 2.0)]);
         let cw: Vec<Point2> = ccw.iter().rev().copied().collect();
 
-        let from_ccw = Curve2::from_points_ccw(&ccw, 1e-8, true).unwrap();
-        let from_cw = Curve2::from_points_ccw(&cw, 1e-8, true).unwrap();
+        let from_ccw = Polyline2::from_points_ccw(&ccw, 1e-8, true).unwrap();
+        let from_cw = Polyline2::from_points_ccw(&cw, 1e-8, true).unwrap();
 
         assert!(from_ccw.signed_area().unwrap() > 0.0);
         assert!(from_cw.signed_area().unwrap() > 0.0);
@@ -1299,21 +1299,21 @@ pub mod tests {
 
     #[test]
     fn area_of_ccw_square_is_positive() {
-        let c = curve2!(tol: 1e-6, closed: true; (0, 0), (1, 0), (1, 1), (0, 1)).unwrap();
+        let c = polyline2!(tol: 1e-6, closed: true; (0, 0), (1, 0), (1, 1), (0, 1)).unwrap();
         assert_relative_eq!(c.signed_area().unwrap(), 1.0, epsilon = 1e-12);
         assert_relative_eq!(c.area().unwrap(), 1.0, epsilon = 1e-12);
     }
 
     #[test]
     fn area_of_cw_square_is_negative_but_area_is_not() {
-        let c = curve2!(tol: 1e-6, closed: true; (0, 0), (0, 1), (1, 1), (1, 0)).unwrap();
+        let c = polyline2!(tol: 1e-6, closed: true; (0, 0), (0, 1), (1, 1), (1, 0)).unwrap();
         assert_relative_eq!(c.signed_area().unwrap(), -1.0, epsilon = 1e-12);
         assert_relative_eq!(c.area().unwrap(), 1.0, epsilon = 1e-12);
     }
 
     #[test]
     fn open_curve_has_no_area_or_centroid() {
-        let c = curve2!((0, 0), (1, 0), (1, 1), (0, 1)).unwrap();
+        let c = polyline2!((0, 0), (1, 0), (1, 1), (0, 1)).unwrap();
         assert!(c.signed_area().is_none());
         assert!(c.area().is_none());
         assert!(c.area_centroid().is_none());
@@ -1323,8 +1323,8 @@ pub mod tests {
     /// relies on `force_closed`, since both describe the same polygon.
     #[test]
     fn explicit_and_forced_closure_agree() {
-        let forced = Curve2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
-        let explicit = Curve2::from_points(&sample_points(&sample2()), 1e-6, false).unwrap();
+        let forced = Polyline2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
+        let explicit = Polyline2::from_points(&sample_points(&sample2()), 1e-6, false).unwrap();
         assert!(explicit.is_closed());
         assert_relative_eq!(
             forced.signed_area().unwrap(),
@@ -1341,7 +1341,7 @@ pub mod tests {
     /// not.
     #[test]
     fn area_centroid_of_l_shape() {
-        let c = curve2!(tol: 1e-6, closed: true; (0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2))
+        let c = polyline2!(tol: 1e-6, closed: true; (0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2))
             .unwrap();
         assert_relative_eq!(c.area().unwrap(), 3.0, epsilon = 1e-12);
 
@@ -1353,8 +1353,9 @@ pub mod tests {
 
     #[test]
     fn area_centroid_ignores_winding() {
-        let ccw = curve2!(tol: 1e-6, closed: true; (0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2))
-            .unwrap();
+        let ccw =
+            polyline2!(tol: 1e-6, closed: true; (0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2))
+                .unwrap();
         let cw = ccw.reversed();
         assert!(cw.is_closed());
         assert_relative_eq!(
@@ -1377,7 +1378,7 @@ pub mod tests {
                     center + Vector2::new(r * t.cos(), r * t.sin())
                 })
                 .collect::<Vec<_>>();
-            let c = Curve2::from_points(&pts, 1e-9, true).unwrap();
+            let c = Polyline2::from_points(&pts, 1e-9, true).unwrap();
             assert_relative_eq!(c.area_centroid().unwrap(), center, epsilon = 1e-9);
 
             // The inscribed regular n-gon has a known area.
@@ -1392,7 +1393,7 @@ pub mod tests {
         let x0 = 1.0e6;
         let y0 = -2.0e6;
         let s = 1.0e-3;
-        let c = curve2!(tol: 1e-9, closed: true; (x0, y0), (x0 + s, y0), (x0 + s, y0 + s), (x0, y0 + s))
+        let c = polyline2!(tol: 1e-9, closed: true; (x0, y0), (x0 + s, y0), (x0 + s, y0 + s), (x0, y0 + s))
             .unwrap();
         // The vertices themselves only hold about 1e-10 absolute at this magnitude, so the side
         // length is known to roughly 1e-7 relative before any sum is taken.
@@ -1408,7 +1409,7 @@ pub mod tests {
     /// and no centroid, rather than a division by zero.
     #[test]
     fn degenerate_closed_loop_has_zero_area_and_no_centroid() {
-        let c = curve2!(tol: 1e-6, closed: true; (0, 0), (1, 0), (2, 0), (1, 0)).unwrap();
+        let c = polyline2!(tol: 1e-6, closed: true; (0, 0), (1, 0), (2, 0), (1, 0)).unwrap();
         assert!(c.is_closed());
         assert_relative_eq!(c.area().unwrap(), 0.0);
         assert!(c.area_centroid().is_none());
@@ -1416,19 +1417,19 @@ pub mod tests {
 
     #[test]
     fn turning_angle_closed_forward() {
-        let c = curve2!(tol: 1e-4, closed: true; (0, 0), (1, 0), (1, 1), (0, 1)).unwrap();
+        let c = polyline2!(tol: 1e-4, closed: true; (0, 0), (1, 0), (1, 1), (0, 1)).unwrap();
         assert_relative_eq!(2.0 * PI, c.get_turning_angle());
     }
 
     #[test]
     fn turning_angle_closed_backward() {
-        let c = curve2!(tol: 1e-4, closed: true; (0, 0), (0, 1), (1, 1), (1, 0)).unwrap();
+        let c = polyline2!(tol: 1e-4, closed: true; (0, 0), (0, 1), (1, 1), (1, 0)).unwrap();
         assert_relative_eq!(-2.0 * PI, c.get_turning_angle());
     }
 
     #[test]
     fn offset_segments_closed() {
-        let curve = Curve2::from_points(&sample_points(&sample2()), 1e-6, true).unwrap();
+        let curve = Polyline2::from_points(&sample_points(&sample2()), 1e-6, true).unwrap();
         let offset = curve.offset_segments(0.1).unwrap();
 
         assert!(offset.is_closed());
@@ -1442,7 +1443,7 @@ pub mod tests {
 
     #[test]
     fn offset_segments_open() {
-        let curve = Curve2::from_points(&sample_points(&sample1()), 1e-6, false).unwrap();
+        let curve = Polyline2::from_points(&sample_points(&sample1()), 1e-6, false).unwrap();
         let offset = curve.offset_segments(0.1).unwrap();
 
         assert!(!offset.is_closed());
@@ -1455,7 +1456,7 @@ pub mod tests {
 
     #[test]
     fn offset_segments_parallel() {
-        let curve = Curve2::from_points(
+        let curve = Polyline2::from_points(
             &sample_points(&[(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]),
             1e-6,
             false,
@@ -1474,7 +1475,7 @@ pub mod tests {
     #[test]
     fn closest_point() {
         let points = sample_points(&sample1());
-        let curve = Curve2::from_points(&points, 1e-6, true).unwrap();
+        let curve = Polyline2::from_points(&points, 1e-6, true).unwrap();
 
         let p = curve.at_closest_to_point(&Point2::new(2.0, 0.5));
         assert_eq!(p.index, 1);
@@ -1488,14 +1489,14 @@ pub mod tests {
     #[test]
     fn a_curve_round_trips_through_the_container_methods() {
         let points = sample_points(&sample1());
-        let curve = Curve2::from_points(&points, 1e-4, true).unwrap();
+        let curve = Polyline2::from_points(&points, 1e-4, true).unwrap();
         assert!(curve.is_closed());
 
-        let path = std::env::temp_dir().join("engeom_curve2_container.tccurve2");
+        let path = std::env::temp_dir().join("engeom_polyline2_container.tccurve2");
         let tol = 1e-6;
 
         curve.save_tccurve2(&path, tol).unwrap();
-        let back = Curve2::load_tccurve2(&path).unwrap();
+        let back = Polyline2::load_tccurve2(&path).unwrap();
 
         assert_eq!(back.count(), curve.count());
         assert_eq!(back.is_closed(), curve.is_closed());
@@ -1512,20 +1513,20 @@ pub mod tests {
     #[test]
     fn an_open_curve_stays_open_through_the_container_methods() {
         let points = sample_points(&sample1());
-        let curve = Curve2::from_points(&points, 1e-6, false).unwrap();
+        let curve = Polyline2::from_points(&points, 1e-6, false).unwrap();
         assert!(!curve.is_closed());
 
-        let path = std::env::temp_dir().join("engeom_curve2_container_open.tccurve2");
+        let path = std::env::temp_dir().join("engeom_polyline2_container_open.tccurve2");
         curve.save_tccurve2(&path, 1e-6).unwrap();
 
-        assert!(!Curve2::load_tccurve2(&path).unwrap().is_closed());
+        assert!(!Polyline2::load_tccurve2(&path).unwrap().is_closed());
         let _ = std::fs::remove_file(&path);
     }
 
     #[test]
     fn create_open() {
         let points = sample_points(&sample1());
-        let curve = Curve2::from_points(&points, 1e-6, false).unwrap();
+        let curve = Polyline2::from_points(&points, 1e-6, false).unwrap();
 
         assert!(!curve.is_closed());
         assert_relative_eq!(3.0, curve.length(), epsilon = 1e-10);
@@ -1534,7 +1535,7 @@ pub mod tests {
     #[test]
     fn create_force_closed() {
         let points = sample_points(&sample1());
-        let curve = Curve2::from_points(&points, 1e-6, true).unwrap();
+        let curve = Polyline2::from_points(&points, 1e-6, true).unwrap();
 
         assert!(curve.is_closed());
         assert_relative_eq!(4.0, curve.length(), epsilon = 1e-10);
@@ -1543,7 +1544,7 @@ pub mod tests {
     #[test]
     fn create_naturally_closed() {
         let points = sample_points(&sample2());
-        let curve = Curve2::from_points(&points, 1e-6, false).unwrap();
+        let curve = Polyline2::from_points(&points, 1e-6, false).unwrap();
 
         assert!(curve.is_closed());
         assert_relative_eq!(4.0, curve.length(), epsilon = 1e-10);
@@ -1555,7 +1556,7 @@ pub mod tests {
     #[test_case(2.25, 2, 0.25)]
     fn test_lengths(l: f64, ei: usize, ef: f64) {
         let points = sample_points_scaled(&sample1(), 0.5);
-        let curve = Curve2::from_points(&points, 1e-6, true).unwrap();
+        let curve = Polyline2::from_points(&points, 1e-6, true).unwrap();
 
         let r = curve.at_length(l * 0.5).unwrap();
         assert_eq!(ei, r.index);
@@ -1568,7 +1569,7 @@ pub mod tests {
     #[test_case(2.25, (0.75, 1.0))]
     fn points_at_length(l: f64, e: (f64, f64)) {
         let points = sample_points(&sample1());
-        let curve = Curve2::from_points(&points, 1e-6, true).unwrap();
+        let curve = Polyline2::from_points(&points, 1e-6, true).unwrap();
         let result = curve.at_length(l).unwrap();
 
         assert_relative_eq!(e.0, result.point.x, epsilon = 1e-8);
@@ -1586,7 +1587,7 @@ pub mod tests {
     #[test_case(4.0, (-1.0, -1.0))]
     fn normals_at_length_closed(l: f64, ec: (f64, f64)) {
         let points = sample_points(&sample1());
-        let curve = Curve2::from_points(&points, 1e-6, true).unwrap();
+        let curve = Polyline2::from_points(&points, 1e-6, true).unwrap();
         let e = Unit::new_normalize(Vector2::new(ec.0, ec.1));
         let n = curve.at_length(l).unwrap().normal();
 
@@ -1603,7 +1604,7 @@ pub mod tests {
     #[test_case(3.0, (0.0, 1.0))]
     fn normals_at_length_open(l: f64, ec: (f64, f64)) {
         let points = sample_points(&sample1());
-        let curve = Curve2::from_points(&points, 1e-6, false).unwrap();
+        let curve = Polyline2::from_points(&points, 1e-6, false).unwrap();
         let e = Unit::new_normalize(Vector2::new(ec.0, ec.1));
         let n = curve.at_length(l).unwrap().normal();
 
@@ -1619,7 +1620,7 @@ pub mod tests {
     #[test_case(3.9)]
     fn distance_along(l: f64) {
         let points = sample_points(&sample1());
-        let curve = Curve2::from_points(&points, 1e-6, true).unwrap();
+        let curve = Polyline2::from_points(&points, 1e-6, true).unwrap();
         let p = curve.at_length(l).unwrap().point;
         let d = curve.at_closest_to_point(&p);
 
@@ -1627,23 +1628,23 @@ pub mod tests {
     }
 
     #[test]
-    fn curve2_macro_builds_open_curve() {
-        let curve = crate::curve2!((0.0, 0.0), (1.0, 0.0), (1.0, 1.0)).unwrap();
+    fn polyline2_macro_builds_open_curve() {
+        let curve = crate::polyline2!((0.0, 0.0), (1.0, 0.0), (1.0, 1.0)).unwrap();
         assert!(!curve.is_closed());
         assert_eq!(curve.count(), 3);
     }
 
     #[test]
-    fn curve2_macro_builds_force_closed_curve() {
+    fn polyline2_macro_builds_force_closed_curve() {
         let curve =
-            crate::curve2!(tol: 1e-6, closed: true; (0.0, 0.0), (1.0, 0.0), (1.0, 1.0)).unwrap();
+            crate::polyline2!(tol: 1e-6, closed: true; (0.0, 0.0), (1.0, 0.0), (1.0, 1.0)).unwrap();
         assert!(curve.is_closed());
         assert_eq!(curve.count(), 4);
     }
 
     #[test]
-    fn curve2_macro_returns_error_for_too_few_points() {
-        let result = crate::curve2!((0.0, 0.0));
+    fn polyline2_macro_returns_error_for_too_few_points() {
+        let result = crate::polyline2!((0.0, 0.0));
         assert!(result.is_err());
     }
 }

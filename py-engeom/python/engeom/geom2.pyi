@@ -804,7 +804,7 @@ class CurveStation2:
     A class representing a station along a curve in 2D space. The station is represented by a point on the curve, a
     tangent (direction) vector, and a length along the curve.
 
-    These are created as the result of position finding operations on `Curve2` objects.
+    These are created as the result of position finding operations on `Polyline2` objects.
     """
 
     @property
@@ -878,18 +878,18 @@ class CurveStation2:
         ...
 
 
-class Curve2:
+class Polyline2:
     """
     A class representing a curve in 2D space. The curve is defined by a set of vertices and the line segments between
     them (also known as a polyline).
 
     Because the curve is in 2D space, it also has a concept of a surface normal direction, which is orthogonal to the
-    tangent direction of the curve at any point. This normal direction allows a `Curve2` to represent a 2D manifold
+    tangent direction of the curve at any point. This normal direction allows a `Polyline2` to represent a 2D manifold
     surface boundary, defining the concepts of inside and outside.  It is commonly used to represent the surface of a
     solid body in a 2D cross-section.
 
-    Additionally, the `Curve2` object can be used to represent closed regions by connecting the first and last vertices
-    and allowing the curve to be treated as a closed loop. This lets the `Curve2` also represent closed polygons.
+    Additionally, the `Polyline2` object can be used to represent closed regions by connecting the first and last vertices
+    and allowing the curve to be treated as a closed loop. This lets the `Polyline2` also represent closed polygons.
     """
 
     def __init__(
@@ -1027,7 +1027,7 @@ class Curve2:
         """
         ...
 
-    def trim_front(self, length: float) -> Curve2:
+    def trim_front(self, length: float) -> Polyline2:
         """
         Remove the front of the curve by a given length and return a new curve.
         :param length: the length to trim from the front of the curve.
@@ -1035,7 +1035,7 @@ class Curve2:
         """
         ...
 
-    def trim_back(self, length: float) -> Curve2:
+    def trim_back(self, length: float) -> Polyline2:
         """
         Remove the back of the curve by a given length and return a new curve.
         :param length: the length to trim from the back of the curve.
@@ -1043,7 +1043,7 @@ class Curve2:
         """
         ...
 
-    def between_lengths(self, l0: float, l1: float) -> Curve2:
+    def between_lengths(self, l0: float, l1: float) -> Polyline2:
         """
         Attempt to get a new curve cut between two lengths along the curve. If the lengths are not valid, a ValueError
         will be thrown.
@@ -1057,7 +1057,7 @@ class Curve2:
         """
         ...
 
-    def between_lengths_by_control(self, a: float, b: float, control: float) -> Curve2:
+    def between_lengths_by_control(self, a: float, b: float, control: float) -> Polyline2:
         """
         Attempt to get a new curve cut between two lengths along the curve, with a control point that will be used to
         determine which side of the curve to keep. This is primarily helpful on closed curves when you can find a length
@@ -1071,14 +1071,14 @@ class Curve2:
         :return: a new curve between the two lengths
         """
 
-    def reversed(self) -> Curve2:
+    def reversed(self) -> Polyline2:
         """
         Reverse the curve and return a new curve.
         :return: a new curve with the vertices in reverse order.
         """
         ...
 
-    def closed_within(self, max_gap: float) -> Curve2:
+    def closed_within(self, max_gap: float) -> Polyline2:
         """
         Return a closed copy of this curve, bridging the gap between its last and first vertices when
         that gap is no larger than `max_gap`.
@@ -1127,7 +1127,7 @@ class Curve2:
         """
         ...
 
-    def simplify(self, tol: float) -> Curve2:
+    def simplify(self, tol: float) -> Polyline2:
         """
         Simplify the curve using the Ramer-Douglas-Peucker algorithm.
         :param tol: the tolerance to use for simplification.
@@ -1135,7 +1135,7 @@ class Curve2:
         """
         ...
 
-    def resample(self, resample: ResampleEnum) -> Curve2:
+    def resample(self, resample: ResampleEnum) -> Polyline2:
         """
         Resample the curve using the given resampling method. The resampling method can be one of the following:
 
@@ -1148,7 +1148,7 @@ class Curve2:
         """
         ...
 
-    def new_transformed_by(self, transform: Iso2) -> Curve2:
+    def new_transformed_by(self, transform: Iso2) -> Polyline2:
         """
         Transform the curve by the given transform and return a new curve.
         :param transform: the transform to apply to the curve.
@@ -1171,7 +1171,7 @@ class Curve2:
         """
         ...
 
-    def offset_vertices(self, offset: float) -> Curve2:
+    def offset_vertices(self, offset: float) -> Polyline2:
         """
         Create a new curve which is the result of offsetting the vertices of this curve by the
         given offset. The direction of each vertex offset will be the same as the direction of the
@@ -1189,7 +1189,7 @@ class Curve2:
         """
         ...
 
-    def offset_segments(self, offset: float) -> Curve2:
+    def offset_segments(self, offset: float) -> Polyline2:
         """
         Create a new curve which is the result of offsetting the segments of this curve by the
         given offset. The direction of the offset is perpendicular to the direction of the segment,
@@ -1208,7 +1208,7 @@ class Curve2:
         """
         ...
 
-    def __add__(self, other: Curve2) -> Curve2:
+    def __add__(self, other: Polyline2) -> Polyline2:
         """
         Concatenate two curves together, returning a new curve that is the result of appending the vertices of the
         second curve to the first curve. Both curves must be open or this will throw an error. The resulting curve
@@ -1220,7 +1220,7 @@ class Curve2:
         ...
 
     @staticmethod
-    def load_tccurve2(path: str | Path) -> Curve2:
+    def load_tccurve2(path: str | Path) -> Polyline2:
         """
         Load a curve from a tolerance-compressed 2D curve (.tccurve2) file. The tccurve2 format
         stores vertex positions as integers scaled within the bounding box of the point data, using
@@ -1251,10 +1251,10 @@ class Curve2:
 
 class CurveGroup2:
     """
-    A collection of disjoint `Curve2` polylines treated as a single rigid entity, such as the loops
+    A collection of disjoint `Polyline2` polylines treated as a single rigid entity, such as the loops
     and open segments produced by a planar section of a `Mesh3`.
 
-    Where a `Curve2` is a single connected polyline, a group holds any number of them, closed or
+    Where a `Polyline2` is a single connected polyline, a group holds any number of them, closed or
     open in any mixture, and answers the whole-entity questions that treating them one at a time
     would get wrong: the bounding box of everything, the closest position on *any* member, and a
     rigid transform applied to all of them together.
@@ -1266,7 +1266,7 @@ class CurveGroup2:
     and yield the member curves in order.
     """
 
-    def __init__(self, curves: List[Curve2]) -> None:
+    def __init__(self, curves: List[Polyline2]) -> None:
         """
         Create a curve group from its member curves, which are kept in the order given. That order
         defines the member indices reported by queries.
@@ -1283,11 +1283,11 @@ class CurveGroup2:
         ...
 
     @overload
-    def __getitem__(self, index: int) -> Curve2:
+    def __getitem__(self, index: int) -> Polyline2:
         ...
 
     @overload
-    def __getitem__(self, index: slice) -> List[Curve2]:
+    def __getitem__(self, index: slice) -> List[Polyline2]:
         ...
 
     def __getitem__(self, index):
@@ -1304,14 +1304,14 @@ class CurveGroup2:
         """
         ...
 
-    def __iter__(self) -> Iterator[Curve2]:
+    def __iter__(self) -> Iterator[Polyline2]:
         """
         Iterate over the member curves, in member order.
         """
         ...
 
     @property
-    def curves(self) -> List[Curve2]:
+    def curves(self) -> List[Polyline2]:
         """
         The member curves, in member order.
         """
@@ -1361,7 +1361,7 @@ class CurveGroup2:
         end-to-start joins are made, so every member keeps its direction and none is reversed.
         Closed members take no part and pass through unchanged. A chain whose last vertex comes back
         around to its first vertex within the first member's tolerance becomes a closed curve; a
-        chain that stops short of that stays open, and `Curve2.closed_within` closes it
+        chain that stops short of that stays open, and `Polyline2.closed_within` closes it
         across a larger gap.
 
         The result has one member for each remaining chain, so a section through a part with a hole
@@ -1379,7 +1379,7 @@ class CurveGroup2:
         Load a group from a tolerance-compressed 2D curve (.tccurve2) file, taking every curve in
         the file as a member in the order the file stores them.
 
-        These files are collections, so this also reads a file written by `Curve2.save_tccurve2`,
+        These files are collections, so this also reads a file written by `Polyline2.save_tccurve2`,
         which arrives as a group of one.
 
         :param path: the path to the .tccurve2 file to load.

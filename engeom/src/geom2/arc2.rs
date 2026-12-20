@@ -384,7 +384,7 @@ mod tests {
 
     use crate::common::consensus::Magsac;
     use crate::common::random_geometry::RandomGeometry2;
-    use crate::{Arc2, Circle2, Curve2, Result};
+    use crate::{Arc2, Circle2, Polyline2, Result};
     use approx::assert_relative_eq;
 
     use std::f64::consts::PI;
@@ -489,7 +489,7 @@ mod tests {
             let arc = Arc2::from_circle(circle, rnd.angle_sym_pi(), rnd.angle_sym_2pi());
 
             let points = arc.to_points(tol);
-            let curve = Curve2::from_points(&points, tol * 0.01, false).unwrap();
+            let curve = Polyline2::from_points(&points, tol * 0.01, false).unwrap();
             let arc_len = arc.length() / (points.len() - 1) as f64;
 
             for _ in 0..1000 {

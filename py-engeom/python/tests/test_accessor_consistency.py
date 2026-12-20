@@ -127,8 +127,8 @@ DELIBERATE_METHODS = {
     # properties and three are calls would read worse than either extreme.
     "Boundary2.at_end",
     "Boundary2.at_start",
-    "Curve2.at_back",
-    "Curve2.at_front",
+    "Polyline2.at_back",
+    "Polyline2.at_front",
     "Curve3.at_back",
     "Curve3.at_front",
     # Gauss-Legendre quadrature over the parameter range, so a real computation rather than a

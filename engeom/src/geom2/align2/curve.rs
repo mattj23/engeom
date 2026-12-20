@@ -11,7 +11,7 @@
 //!
 //! ## Sample point container
 //!
-//! [`CurveSurfPoint`] is an owned sample taken from a `Curve2`, the counterpart of `MeshSurfPoint`
+//! [`CurveSurfPoint`] is an owned sample taken from a `Polyline2`, the counterpart of `MeshSurfPoint`
 //! in 3D. It exists because `CurveStation2` borrows its parent curve and so cannot be stored
 //! across the transforms a multi-body solve applies.
 //!
@@ -20,15 +20,15 @@
 //! There is no per-vertex uncertainty and no residual weighting machinery here, even though the
 //! 3D mirror (`geom3::align3::mesh`) has both. In 3D they have a producer: `Mesh3::point_stdev`
 //! carries real measurement uncertainty from scan data. In 2D nothing produces such data today -
-//! a `Curve2` has no stdev attribute, and a mesh section does not interpolate its parent's - so
+//! a `Polyline2` has no stdev attribute, and a mesh section does not interpolate its parent's - so
 //! the plumbing was removed rather than carried speculatively. If a producer appears, mirror the
 //! machinery back from the 3D side.
 
 use crate::common::points::dist;
 use crate::common::vec_f64::mean_and_stdev;
 use crate::geom2::align2::target::is_curve_endpoint;
-use crate::geom2::curve2::CurveStation2;
-use crate::geom2::{Curve2, CurveGroup2, Iso2, SurfacePoint2};
+use crate::geom2::polyline2::CurveStation2;
+use crate::geom2::{CurveGroup2, Iso2, Polyline2, SurfacePoint2};
 use std::f64::consts::PI;
 
 // ===============================================================================================
@@ -282,7 +282,7 @@ pub fn generate_alignment_points(
 /// Walks a member curve at a uniform arc length spacing, offset by half a spacing so that
 /// samples do not land on the vertices of a regularly shaped polyline, where the normal is
 /// ambiguous. The samples are stamped with the member index they belong to.
-fn sample_curve(curve: &Curve2, spacing: f64, member: usize) -> Vec<CurveSurfPoint> {
+fn sample_curve(curve: &Polyline2, spacing: f64, member: usize) -> Vec<CurveSurfPoint> {
     if !spacing.is_finite() || spacing <= 0.0 || curve.length() <= 0.0 {
         return Vec::new();
     }
@@ -299,14 +299,14 @@ fn sample_curve(curve: &Curve2, spacing: f64, member: usize) -> Vec<CurveSurfPoi
 }
 
 /// Whether a position along a curve is far enough from either end. A closed curve has no ends.
-fn clear_of_the_ends(curve: &Curve2, length_along: f64, margin: f64) -> bool {
+fn clear_of_the_ends(curve: &Polyline2, length_along: f64, margin: f64) -> bool {
     curve.is_closed() || (length_along >= margin && length_along <= curve.length() - margin)
 }
 
 /// Whether the curve turns by no more than `max_corner_angle` within one sample spacing on either
 /// side of a point. This is what keeps samples off corners, where the closest point on the other
 /// curve jumps rather than slides as the bodies move.
-fn turns_gently(curve: &Curve2, cp: &CurveSurfPoint, params: &CAPParams) -> bool {
+fn turns_gently(curve: &Polyline2, cp: &CurveSurfPoint, params: &CAPParams) -> bool {
     for delta in [-params.sample_spacing, params.sample_spacing] {
         let raw = cp.length_along + delta;
         let l = if curve.is_closed() {
@@ -336,18 +336,18 @@ mod tests {
 
     /// A counter-clockwise square with 2-unit sides, so the cumulative vertex lengths are
     /// 0, 2, 4, 6 and (when closed) 8.
-    fn square(closed: bool) -> Curve2 {
+    fn square(closed: bool) -> Polyline2 {
         let points =
             [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)].map(|(x, y)| Point2::new(x, y));
-        Curve2::from_points(&points, 1e-8, closed).unwrap()
+        Polyline2::from_points(&points, 1e-8, closed).unwrap()
     }
 
-    fn sample_at(curve: &Curve2, length: f64) -> CurveSurfPoint {
+    fn sample_at(curve: &Polyline2, length: f64) -> CurveSurfPoint {
         CurveSurfPoint::from_station(&curve.at_length(length).unwrap(), 0)
     }
 
     /// Wraps a fixture curve as a body of one for the container tests.
-    fn group_of(curve: &Curve2) -> CurveGroup2 {
+    fn group_of(curve: &Polyline2) -> CurveGroup2 {
         CurveGroup2::from(curve.clone())
     }
 
@@ -383,15 +383,15 @@ mod tests {
 
     /// A closed counter-clockwise rectangle 10 by 6, centered on the origin. Its corners sit at
     /// arc lengths 0, 10, 16 and 26 out of a perimeter of 32.
-    fn rect_curve() -> Curve2 {
+    fn rect_curve() -> Polyline2 {
         let points =
             [(-5.0, -3.0), (5.0, -3.0), (5.0, 3.0), (-5.0, 3.0)].map(|(x, y)| Point2::new(x, y));
-        Curve2::from_points(&points, 1e-8, true).unwrap()
+        Polyline2::from_points(&points, 1e-8, true).unwrap()
     }
 
     /// A straight open line along x, so it has ends but no corners at all.
-    fn open_line() -> Curve2 {
-        Curve2::from_points(
+    fn open_line() -> Polyline2 {
+        Polyline2::from_points(
             &[Point2::new(0.0, 0.0), Point2::new(10.0, 0.0)],
             1e-8,
             false,
@@ -511,7 +511,7 @@ mod tests {
         // grows steadily along its length and the far end is what the filter should remove.
         // Straight lines keep the corner check out of the way entirely.
         let test = open_line();
-        let reference = Curve2::from_points(
+        let reference = Polyline2::from_points(
             &[Point2::new(0.0, 0.0), Point2::new(10.0, 2.0)],
             1e-8,
             false,
@@ -544,7 +544,7 @@ mod tests {
         // The same line twice, but the reference is wound the other way so its normal points the
         // opposite direction everywhere. Nothing should survive.
         let test = open_line();
-        let reference = Curve2::from_points(
+        let reference = Polyline2::from_points(
             &[Point2::new(10.0, 0.0), Point2::new(0.0, 0.0)],
             1e-8,
             false,
@@ -568,7 +568,7 @@ mod tests {
         // half clamp to its endpoint and must be discarded rather than matched there.
         let test = open_line();
         let reference =
-            Curve2::from_points(&[Point2::new(0.0, 0.0), Point2::new(5.0, 0.0)], 1e-8, false)
+            Polyline2::from_points(&[Point2::new(0.0, 0.0), Point2::new(5.0, 0.0)], 1e-8, false)
                 .unwrap();
 
         let params = CAPParams::new(0.5, PI / 3.0, 0.5, None);
@@ -594,13 +594,13 @@ mod tests {
         // A test body of two parallel open lines just off a common reference line. Samples must
         // come from both members, stamped with the right index, and each member's end margin is
         // measured along that member.
-        let above = Curve2::from_points(
+        let above = Polyline2::from_points(
             &[Point2::new(0.0, 0.1), Point2::new(10.0, 0.1)],
             1e-8,
             false,
         )
         .unwrap();
-        let below = Curve2::from_points(
+        let below = Polyline2::from_points(
             &[Point2::new(0.0, -0.1), Point2::new(10.0, -0.1)],
             1e-8,
             false,
@@ -630,7 +630,7 @@ mod tests {
         // lands on member 1, and the checks must be judged against it: if the endpoint clamp or
         // end margin were wrongly evaluated against the short open member 0, nearly every sample
         // would be rejected, because their arc lengths run far past its end.
-        let far_segment = Curve2::from_points(
+        let far_segment = Polyline2::from_points(
             &[Point2::new(0.0, 50.0), Point2::new(1.0, 50.0)],
             1e-8,
             false,

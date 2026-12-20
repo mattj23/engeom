@@ -4,9 +4,9 @@ use crate::common::SplitResult;
 use crate::common::points::dist;
 use crate::common::{Intersection, PCoords};
 use crate::geom2::{Aabb2, LineOps2};
-use crate::{Circle2, Curve2, Line2};
+use crate::{Circle2, Line2, Polyline2};
 
-impl Curve2 {
+impl Polyline2 {
     /// Returns a curve portion between the station at lengths `a` and `b` *which includes* the
     /// part of the curve passing through the control length.  This is useful for partitioning a
     /// closed curve into a part when you know the endpoints and any point in the middle, but you
@@ -18,7 +18,7 @@ impl Curve2 {
     /// * `b`: a length along the curve to be the start or end of the new curve
     /// * `control`: a length along the curve which must be included in the new curve
     ///
-    /// returns: Option<Curve2>
+    /// returns: Option<Polyline2>
     ///
     /// # Examples
     ///
@@ -52,14 +52,14 @@ impl Curve2 {
     /// * `l0`:
     /// * `l1`:
     ///
-    /// returns: Option<Curve2>
+    /// returns: Option<Polyline2>
     ///
     /// # Examples
     ///
     /// ```
     ///
     /// ```
-    pub fn between_lengths(&self, l0: f64, l1: f64) -> Option<Curve2> {
+    pub fn between_lengths(&self, l0: f64, l1: f64) -> Option<Polyline2> {
         // If either the distance between l1 and l0 are less than the curve tolerance or the orders
         // are inverted when the curve isn't closed, we have a poorly conditioned request and we
         // can return None
@@ -104,7 +104,7 @@ impl Curve2 {
                 points.push(end.point);
             }
 
-            Curve2::from_points(&points, self.tol, false).ok()
+            Polyline2::from_points(&points, self.tol, false).ok()
         }
     }
 
@@ -116,15 +116,15 @@ impl Curve2 {
     ///
     /// * `length`: The length along the curve at which to split
     ///
-    /// returns: Result<(Curve2, Curve2), Box<dyn Error, Global>>
+    /// returns: Result<(Polyline2, Polyline2), Box<dyn Error, Global>>
     ///
     /// # Examples
     ///
     /// ```
     /// use approx::assert_relative_eq;
-    /// use engeom::geom2::{Curve2, Point2};
+    /// use engeom::geom2::{Polyline2, Point2};
     /// let points = vec![Point2::new(0.0, 0.0), Point2::new(1.0, 0.0), Point2::new(1.0, 2.0)];
-    /// let curve = Curve2::from_points(&points, 1e-6, false).unwrap();
+    /// let curve = Polyline2::from_points(&points, 1e-6, false).unwrap();
     /// let (a, b) = curve.split_open_at_length(2.0).unwrap();
     ///
     /// assert_relative_eq!(a.length(), 2.0, epsilon = 1e-6);
@@ -166,10 +166,10 @@ impl Curve2 {
     ///
     /// ```
     /// use approx::assert_relative_eq;
-    /// use engeom::geom2::{Curve2, Point2};
+    /// use engeom::geom2::{Polyline2, Point2};
     /// let points = vec![Point2::new(0.0, 0.0), Point2::new(1.0, 0.0), Point2::new(1.0, 2.0),
     ///                   Point2::new(0.0, 2.0)];
-    /// let curve = Curve2::from_points(&points, 1e-6, true).unwrap();
+    /// let curve = Polyline2::from_points(&points, 1e-6, true).unwrap();
     /// let (a, b) = curve.split_closed_at_lengths(2.0, 4.0).unwrap();
     ///
     /// assert_relative_eq!(a.length(), 2.0, epsilon = 1e-6);
@@ -226,7 +226,7 @@ impl Curve2 {
     /// # Examples
     ///
     /// ```
-    /// use engeom::geom2::{Curve2, Point2};
+    /// use engeom::geom2::{Polyline2, Point2};
     /// use engeom::Line2;
     /// use engeom::common::SplitResult;
     ///
@@ -234,7 +234,7 @@ impl Curve2 {
     ///     Point2::new(0.0, 0.0), Point2::new(0.3, 0.5),
     ///     Point2::new(0.7, 0.5), Point2::new(1.0, 0.0),
     /// ];
-    /// let curve = Curve2::from_points(&pts, 1e-6, false).unwrap();
+    /// let curve = Polyline2::from_points(&pts, 1e-6, false).unwrap();
     /// let divider = Line2::new([0.5, 0.0].into(), [0.0, 1.0].into());
     ///
     /// match curve.partition_by(&divider) {
@@ -298,7 +298,7 @@ impl Curve2 {
         // Build them into curves
         let mut curves = groups
             .into_iter()
-            .filter_map(|group| Curve2::from_points(&group, self.tol, false).ok())
+            .filter_map(|group| Polyline2::from_points(&group, self.tol, false).ok())
             .collect::<Vec<_>>();
 
         // If we have a closed curve, we may need to splice together the last and first groups
@@ -310,7 +310,7 @@ impl Curve2 {
                 let last = curves.pop().unwrap();
                 let first = curves.remove(0);
                 let combined_points = [last.points(), first.points()].concat();
-                let combined = Curve2::from_points(&combined_points, self.tol, false).unwrap();
+                let combined = Polyline2::from_points(&combined_points, self.tol, false).unwrap();
                 curves.push(combined);
             }
 
@@ -345,14 +345,14 @@ impl Curve2 {
     ///
     /// * `length`: The amount of length to remove from the front of the curve
     ///
-    /// returns: Option<Curve2>
+    /// returns: Option<Polyline2>
     ///
     /// # Examples
     ///
     /// ```
     ///
     /// ```
-    pub fn trim_front(&self, length: f64) -> Option<Curve2> {
+    pub fn trim_front(&self, length: f64) -> Option<Polyline2> {
         self.between_lengths(length, self.length())
     }
 
@@ -363,14 +363,14 @@ impl Curve2 {
     ///
     /// * `length`: the amount of length to remove from the back of the curve
     ///
-    /// returns: Option<Curve2>
+    /// returns: Option<Polyline2>
     ///
     /// # Examples
     ///
     /// ```
     ///
     /// ```
-    pub fn trim_back(&self, length: f64) -> Option<Curve2> {
+    pub fn trim_back(&self, length: f64) -> Option<Polyline2> {
         self.between_lengths(0.0, self.length() - length)
     }
 }
@@ -510,7 +510,7 @@ mod tests {
 
     #[test]
     fn split_on_circle() {
-        let curve = Curve2::from_points(&sample_points(&sample1()), 1e-6, false).unwrap();
+        let curve = Polyline2::from_points(&sample_points(&sample1()), 1e-6, false).unwrap();
         let circle = Circle2::new(0.5, 0.5, 0.6);
 
         match curve.partition_by(&circle) {
@@ -525,7 +525,7 @@ mod tests {
 
     #[test]
     fn split_on_line_open() {
-        let curve = Curve2::from_points(&sample_points(&sample1()), 1e-6, false).unwrap();
+        let curve = Polyline2::from_points(&sample_points(&sample1()), 1e-6, false).unwrap();
         let line = Line2::new([0.5, 0.0].into(), [0.0, 1.0].into());
 
         match curve.partition_by(&line) {
@@ -540,7 +540,7 @@ mod tests {
 
     #[test]
     fn split_on_line_closed() {
-        let curve = Curve2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
+        let curve = Polyline2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
         let line = Line2::new([0.5, 0.0].into(), [0.0, 1.0].into());
 
         match curve.partition_by(&line) {
@@ -555,7 +555,7 @@ mod tests {
 
     #[test]
     fn split_on_box_open_end() {
-        let curve = Curve2::from_points(&sample_points(&sample1()), 1e-6, false).unwrap();
+        let curve = Polyline2::from_points(&sample_points(&sample1()), 1e-6, false).unwrap();
         let aabb = Aabb2::new([-0.5, 0.5].into(), [0.5, 1.5].into());
 
         match curve.partition_by(&aabb) {
@@ -570,7 +570,7 @@ mod tests {
 
     #[test]
     fn split_on_box_open_center() {
-        let curve = Curve2::from_points(&sample_points(&sample1()), 1e-6, false).unwrap();
+        let curve = Polyline2::from_points(&sample_points(&sample1()), 1e-6, false).unwrap();
         let aabb = Aabb2::new([0.25, -1.0].into(), [0.75, 1.5].into());
 
         match curve.partition_by(&aabb) {
@@ -585,7 +585,7 @@ mod tests {
 
     #[test]
     fn split_on_box_closed_center() {
-        let curve = Curve2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
+        let curve = Polyline2::from_points(&sample_points(&sample1()), 1e-6, true).unwrap();
         let aabb = Aabb2::new([0.25, -1.0].into(), [0.75, 1.5].into());
 
         match curve.partition_by(&aabb) {
@@ -601,7 +601,7 @@ mod tests {
     #[test]
     fn stress_between_lengths_by_control() {
         let points = sample_points(&sample1());
-        let curve = Curve2::from_points(&points, 1e-6, true).unwrap();
+        let curve = Polyline2::from_points(&points, 1e-6, true).unwrap();
         let mut rn = rng();
         let dist = Uniform::new(0.0, curve.length()).unwrap();
 
@@ -646,7 +646,7 @@ mod tests {
     #[test_case((3.1, 3.8), true, Vec::<usize>::new())] //  (0)      (1)      (2)      (3)|->| C
     fn portioning(l: (f64, f64), c: bool, i: Vec<usize>) {
         let points = sample_points(&sample1());
-        let curve = Curve2::from_points(&points, 1e-6, c).unwrap();
+        let curve = Polyline2::from_points(&points, 1e-6, c).unwrap();
         let p0 = curve.at_length(l.0).unwrap().point;
         let p1 = curve.at_length(l.1).unwrap().point;
         let result = curve.between_lengths(l.0, l.1).unwrap();

@@ -11,21 +11,21 @@ from __future__ import annotations
 import numpy
 import pytest
 
-from engeom.geom2 import Curve2, CurveGroup2, Iso2, Point2
+from engeom.geom2 import Polyline2, CurveGroup2, Iso2, Point2
 from engeom.geom3 import Curve3, CurveGroup3, Mesh3, PlanarMap, PlanarSection, Plane3, Point3
 
 
-def square2(x0: float = 0.0, y0: float = 0.0) -> Curve2:
+def square2(x0: float = 0.0, y0: float = 0.0) -> Polyline2:
     """A closed unit square, counter-clockwise, with a length of 4."""
     points = numpy.array(
         [[x0, y0], [x0 + 1, y0], [x0 + 1, y0 + 1], [x0, y0 + 1], [x0, y0]], dtype=float
     )
-    return Curve2(points, tol=1e-8)
+    return Polyline2(points, tol=1e-8)
 
 
-def segment2() -> Curve2:
+def segment2() -> Polyline2:
     """An open two-vertex segment one unit long."""
-    return Curve2(numpy.array([[0.0, 5.0], [1.0, 5.0]]), tol=1e-8)
+    return Polyline2(numpy.array([[0.0, 5.0], [1.0, 5.0]]), tol=1e-8)
 
 
 def square3(z0: float = 0.0) -> Curve3:
@@ -222,7 +222,7 @@ def test_a_member_collapsing_under_projection_raises():
 # =================================================================================================
 
 
-def square_sides(gap: float = 0.0) -> list[Curve2]:
+def square_sides(gap: float = 0.0) -> list[Polyline2]:
     """
     The four sides of a unit square, listed out of order as separate open curves. Each side is
     shortened by `gap` at its end so that consecutive sides do not quite touch.
@@ -232,7 +232,7 @@ def square_sides(gap: float = 0.0) -> list[Curve2]:
     for i in range(4):
         a = corners[i]
         b = corners[(i + 1) % 4]
-        sides.append(Curve2(numpy.array([a, a + (b - a) * (1.0 - gap)]), tol=1e-8))
+        sides.append(Polyline2(numpy.array([a, a + (b - a) * (1.0 - gap)]), tol=1e-8))
     return [sides[2], sides[3], sides[0], sides[1]]
 
 
@@ -320,7 +320,7 @@ def test_a_group_file_is_refused_by_the_single_curve_reader(tmp_path):
     CurveGroup2([square2(), segment2()]).save_tccurve2(path, 1e-7)
 
     with pytest.raises(IOError):
-        Curve2.load_tccurve2(path)
+        Polyline2.load_tccurve2(path)
 
 
 def test_a_saved_section_still_projects_to_a_closed_curve(tmp_path):

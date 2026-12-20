@@ -1,5 +1,5 @@
 use crate::conversions::{array_to_points2, array_to_unit_vectors2};
-use crate::geom2::{Curve2, CurveGroup2, Iso2, Point2};
+use crate::geom2::{CurveGroup2, Iso2, Point2, Polyline2};
 use crate::solve_report::{halt_str, quality_str, termination_str};
 use engeom::geom2::align2::{AlignOrigin2, Dof3 as InnerDof3};
 use numpy::ndarray::Array1;
@@ -472,7 +472,7 @@ fn points_to_target(
 /// normally with `quality == "unconverged"` on the outcome.
 ///
 /// :param points: an `(n, 2)` array of the points to align, in their own coordinate system.
-/// :param curve: the stationary `Curve2` to align to.
+/// :param curve: the stationary `Polyline2` to align to.
 /// :param params: an `AlignParams2` describing how the alignment is parameterized.
 /// :param ignore_off_target: weight points at 0.0 when they project past an open end of the curve.
 /// :param refinement_steps: rounds of robust reweighting after the initial solve.
@@ -486,7 +486,7 @@ fn points_to_target(
 #[allow(clippy::too_many_arguments)]
 pub fn points_to_curve(
     points: PyReadonlyArray2<'_, f64>,
-    curve: &Curve2,
+    curve: &Polyline2,
     params: AlignParams2,
     ignore_off_target: bool,
     refinement_steps: usize,

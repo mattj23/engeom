@@ -19,7 +19,7 @@ One of the things I struggled the most with while writing and using the library 
 
 For now, these are the guidelines for user-facing structs that represent some conceptual entity (geometric primitives, for example):
 
-- Shorter names are better, but they should accurately represent the concept. An example of where I _failed_ at this was the `Curve2`/`Curve3` entities, which should probably have names that reference that they are polylines, not curves.
+- Shorter names are better, but they should accurately represent the concept. An example of where I _failed_ at this was the `Curve2`/`Curve3` entities: both are polylines, and both wore the name of the general category that a polyline is only one kind of. The 2D one is now `Polyline2`. `Curve2` is deliberately left free for the category itself, which `Segment2`, `Arc2`, `Circle2`, the polyline and the composite all belong to; see `CURVE_TAXONOMY.md` for the taxonomy and the ISO 10303-42 framing it follows.
 - If it is possible that a similar concept exists in a different number of dimensions, use the suffix `2` or `3` in the entity name, _even if `engeom` does not implement a version for the other dimension_.  Only entities that are conceptually identical across dimensions _or_ are a generic implementation from which the 2D/3D versions are derived should be named without a dimension number suffix.
 
 > [!NOTE]
@@ -181,7 +181,7 @@ That first check only compares names appearing on two or more types, which is ho
 
 | Kept a method | Why |
 |---|---|
-| `Curve2/3.at_front`, `at_back`, `Boundary2.at_start`, `at_end` | the rest of the `at_` family takes arguments, and splitting it would read worse than either extreme |
+| `Polyline2/3.at_front`, `at_back`, `Boundary2.at_start`, `at_end` | the rest of the `at_` family takes arguments, and splitting it would read worse than either extreme |
 | `CubicSpline2/3.arc_length` | Gauss-Legendre quadrature, not a stored value |
 | `Iso2.flipped`, `Iso3.flipped_around_*`, `Circle3/Plane3.normal_reversed` | bare past-participles returning a modified copy |
 | `Iso2/3.inverse` | a derived transform rather than state, and the two dimensions agree |

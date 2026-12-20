@@ -1,6 +1,6 @@
 //! Curve (2d and 3d) serialization for the practical tol-compression format.
 //!
-//! This is a thin adapter over the [`tol_compress`] crate: it converts between engeom's [`Curve2`]
+//! This is a thin adapter over the [`tol_compress`] crate: it converts between engeom's [`Polyline2`]
 //! and [`Curve3`] and that crate's 2D and 3D polyline containers, and adds nothing of its
 //! own. The `tol` parameter throughout is the maximum acceptable round-trip position error for any
 //! vertex, in the same units as the coordinates.
@@ -27,11 +27,11 @@
 //! closed loops with open strands and curves built at different tolerances.
 
 use crate::Result;
-use crate::geom2::Curve2;
+use crate::geom2::Polyline2;
 use crate::geom3::Curve3;
 use std::io::{Read, Write};
 use std::path::Path;
-use tol_compress::{Polyline2, Polyline3, polyline};
+use tol_compress::{Polyline2 as TcPolyline2, Polyline3 as TcPolyline3, polyline};
 
 /// The metadata key a curve's chordal reconstruction tolerance is stored under.
 ///
@@ -61,8 +61,8 @@ fn chord_tol(metadata: &tol_compress::Metadata, what: &str) -> Result<f64> {
 /// vertex.
 ///
 /// Use [`write_tc_curve2_file`] for the common case of writing directly to a file path.
-pub fn write_tc_curve2_to<W: Write>(writer: &mut W, curve: &Curve2, tol: f64) -> Result<()> {
-    polyline::write_one_to(writer, &curve2_item(curve), tol)?;
+pub fn write_tc_curve2_to<W: Write>(writer: &mut W, curve: &Polyline2, tol: f64) -> Result<()> {
+    polyline::write_one_to(writer, &polyline2_item(curve), tol)?;
     Ok(())
 }
 
@@ -72,19 +72,19 @@ pub fn write_tc_curve2_to<W: Write>(writer: &mut W, curve: &Curve2, tol: f64) ->
 /// write time, and the curve's chordal tolerance and closed/open state are faithfully restored.
 ///
 /// Use [`read_tc_curve2_file`] for the common case of reading from a file path.
-pub fn read_tc_curve2_from<R: Read>(reader: &mut R) -> Result<Curve2> {
-    curve2_from(polyline::read_one_from::<R, 2>(reader)?)
+pub fn read_tc_curve2_from<R: Read>(reader: &mut R) -> Result<Polyline2> {
+    polyline2_from(polyline::read_one_from::<R, 2>(reader)?)
 }
 
 /// Write a 2D curve to a tccurve2 file at the given path. See [`write_tc_curve2_to`] for format details.
-pub fn write_tc_curve2_file(path: &Path, curve: &Curve2, tol: f64) -> Result<()> {
-    polyline::write_one_file(path, &curve2_item(curve), tol)?;
+pub fn write_tc_curve2_file(path: &Path, curve: &Polyline2, tol: f64) -> Result<()> {
+    polyline::write_one_file(path, &polyline2_item(curve), tol)?;
     Ok(())
 }
 
 /// Read a 2D curve from a tccurve2 file at the given path. See [`read_tc_curve2_from`] for format details.
-pub fn read_tc_curve2_file(path: &Path) -> Result<Curve2> {
-    curve2_from(polyline::read_one_file::<2>(path)?)
+pub fn read_tc_curve2_file(path: &Path) -> Result<Polyline2> {
+    polyline2_from(polyline::read_one_file::<2>(path)?)
 }
 
 /// Serialize a 3D curve into the tccurve3 format, writing to any [`Write`] sink.
@@ -131,8 +131,8 @@ pub fn read_tc_curve3_file(path: &Path) -> Result<Curve3> {
 /// a [`crate::geom2::CurveGroup2`] is written with.
 ///
 /// Use [`write_tc_curves2_file`] for the common case of writing directly to a file path.
-pub fn write_tc_curves2_to<W: Write>(writer: &mut W, curves: &[Curve2], tol: f64) -> Result<()> {
-    let items: Vec<Polyline2> = curves.iter().map(curve2_item).collect();
+pub fn write_tc_curves2_to<W: Write>(writer: &mut W, curves: &[Polyline2], tol: f64) -> Result<()> {
+    let items: Vec<TcPolyline2> = curves.iter().map(polyline2_item).collect();
     polyline::write_to(writer, &items, tol)?;
     Ok(())
 }
@@ -144,25 +144,25 @@ pub fn write_tc_curves2_to<W: Write>(writer: &mut W, curves: &[Curve2], tol: f64
 /// [`write_tc_curve2_to`] produces as well.
 ///
 /// Use [`read_tc_curves2_file`] for the common case of reading from a file path.
-pub fn read_tc_curves2_from<R: Read>(reader: &mut R) -> Result<Vec<Curve2>> {
+pub fn read_tc_curves2_from<R: Read>(reader: &mut R) -> Result<Vec<Polyline2>> {
     polyline::read_from::<R, 2>(reader)?
         .into_iter()
-        .map(curve2_from)
+        .map(polyline2_from)
         .collect()
 }
 
 /// Write any number of 2D curves to a tccurve2 file. See [`write_tc_curves2_to`].
-pub fn write_tc_curves2_file(path: &Path, curves: &[Curve2], tol: f64) -> Result<()> {
-    let items: Vec<Polyline2> = curves.iter().map(curve2_item).collect();
+pub fn write_tc_curves2_file(path: &Path, curves: &[Polyline2], tol: f64) -> Result<()> {
+    let items: Vec<TcPolyline2> = curves.iter().map(polyline2_item).collect();
     polyline::write_file(path, &items, tol)?;
     Ok(())
 }
 
 /// Read any number of 2D curves from a tccurve2 file. See [`read_tc_curves2_from`].
-pub fn read_tc_curves2_file(path: &Path) -> Result<Vec<Curve2>> {
+pub fn read_tc_curves2_file(path: &Path) -> Result<Vec<Polyline2>> {
     polyline::read_file::<2>(path)?
         .into_iter()
-        .map(curve2_from)
+        .map(polyline2_from)
         .collect()
 }
 
@@ -174,7 +174,7 @@ pub fn read_tc_curves2_file(path: &Path) -> Result<Vec<Curve2>> {
 ///
 /// Use [`write_tc_curves3_file`] for the common case of writing directly to a file path.
 pub fn write_tc_curves3_to<W: Write>(writer: &mut W, curves: &[Curve3], tol: f64) -> Result<()> {
-    let items: Vec<Polyline3> = curves.iter().map(curve3_item).collect();
+    let items: Vec<TcPolyline3> = curves.iter().map(curve3_item).collect();
     polyline::write_to(writer, &items, tol)?;
     Ok(())
 }
@@ -192,7 +192,7 @@ pub fn read_tc_curves3_from<R: Read>(reader: &mut R) -> Result<Vec<Curve3>> {
 
 /// Write any number of 3D curves to a tccurve3 file. See [`write_tc_curves3_to`].
 pub fn write_tc_curves3_file(path: &Path, curves: &[Curve3], tol: f64) -> Result<()> {
-    let items: Vec<Polyline3> = curves.iter().map(curve3_item).collect();
+    let items: Vec<TcPolyline3> = curves.iter().map(curve3_item).collect();
     polyline::write_file(path, &items, tol)?;
     Ok(())
 }
@@ -206,31 +206,31 @@ pub fn read_tc_curves3_file(path: &Path) -> Result<Vec<Curve3>> {
 }
 
 /// A 2D curve as a storable polyline, carrying its closed state and chord tolerance.
-fn curve2_item(curve: &Curve2) -> Polyline2 {
+fn polyline2_item(curve: &Polyline2) -> TcPolyline2 {
     let points = curve.points().iter().map(|p| [p.x, p.y]).collect();
-    Polyline2::new(points, curve.is_closed()).with_meta(CHORD_TOL, curve.tol())
+    TcPolyline2::new(points, curve.is_closed()).with_meta(CHORD_TOL, curve.tol())
 }
 
-/// The inverse of [`curve2_item`].
-fn curve2_from(item: Polyline2) -> Result<Curve2> {
+/// The inverse of [`polyline2_item`].
+fn polyline2_from(item: TcPolyline2) -> Result<Polyline2> {
     let tol = chord_tol(&item.metadata, "tccurve2 file")?;
     let points: Vec<_> = item
         .points
         .iter()
         .map(|p| crate::Point2::new(p[0], p[1]))
         .collect();
-    Curve2::from_points(&points, tol, item.closed)
+    Polyline2::from_points(&points, tol, item.closed)
 }
 
 /// A 3D curve as a storable polyline. `Curve3` has no notion of closure, so the flag is always
 /// false and a file claiming otherwise is refused on read rather than quietly flattened.
-fn curve3_item(curve: &Curve3) -> Polyline3 {
+fn curve3_item(curve: &Curve3) -> TcPolyline3 {
     let points = curve.vertices().iter().map(|p| [p.x, p.y, p.z]).collect();
-    Polyline3::new(points, false).with_meta(CHORD_TOL, curve.tol())
+    TcPolyline3::new(points, false).with_meta(CHORD_TOL, curve.tol())
 }
 
 /// The inverse of [`curve3_item`].
-fn curve3_from(item: Polyline3) -> Result<Curve3> {
+fn curve3_from(item: TcPolyline3) -> Result<Curve3> {
     if item.closed {
         return Err("tccurve3 file is marked closed, which a Curve3 cannot represent".into());
     }
@@ -252,19 +252,19 @@ mod tests {
     use approx::assert_relative_eq;
     use std::io::Cursor;
 
-    fn make_curve2(rg: &mut RandomGeometry3, n: usize, tol: f64) -> Curve2 {
+    fn make_polyline2(rg: &mut RandomGeometry3, n: usize, tol: f64) -> Polyline2 {
         let points: Vec<Point2> = (0..n)
             .map(|_| Point2::new(rg.f64_sym(100.0), rg.f64_sym(100.0)))
             .collect();
-        Curve2::from_points(&points, tol, false).unwrap()
+        Polyline2::from_points(&points, tol, false).unwrap()
     }
 
-    fn make_closed_curve2(rg: &mut RandomGeometry3, n: usize, tol: f64) -> Curve2 {
+    fn make_closed_polyline2(rg: &mut RandomGeometry3, n: usize, tol: f64) -> Polyline2 {
         let mut points: Vec<Point2> = (0..n)
             .map(|_| Point2::new(rg.f64_sym(100.0), rg.f64_sym(100.0)))
             .collect();
         points.push(points[0]);
-        Curve2::from_points(&points, tol, true).unwrap()
+        Polyline2::from_points(&points, tol, true).unwrap()
     }
 
     fn make_curve3(rg: &mut RandomGeometry3, n: usize, tol: f64) -> Curve3 {
@@ -274,7 +274,7 @@ mod tests {
         Curve3::from_points(&points, tol).unwrap()
     }
 
-    fn check_curve2_round_trip(original: &Curve2, recovered: &Curve2, tol: f64) {
+    fn check_polyline2_round_trip(original: &Polyline2, recovered: &Polyline2, tol: f64) {
         assert_eq!(original.points().len(), recovered.points().len());
         assert_eq!(original.is_closed(), recovered.is_closed());
         assert_eq!(original.tol(), recovered.tol());
@@ -292,24 +292,24 @@ mod tests {
     }
 
     #[test]
-    fn round_trip_curve2_bytes() {
+    fn round_trip_polyline2_bytes() {
         let tol = 1e-4;
         let mut rg = RandomGeometry3::from_seed(42);
-        let curve = make_curve2(&mut rg, 1000, 1e-6);
+        let curve = make_polyline2(&mut rg, 1000, 1e-6);
 
         let mut buf = Vec::new();
         write_tc_curve2_to(&mut buf, &curve, tol).unwrap();
 
         let mut cursor = Cursor::new(&buf);
         let recovered = read_tc_curve2_from(&mut cursor).unwrap();
-        check_curve2_round_trip(&curve, &recovered, tol);
+        check_polyline2_round_trip(&curve, &recovered, tol);
     }
 
     #[test]
-    fn round_trip_curve2_closed_bytes() {
+    fn round_trip_polyline2_closed_bytes() {
         let tol = 1e-4;
         let mut rg = RandomGeometry3::from_seed(7);
-        let curve = make_closed_curve2(&mut rg, 999, 1e-6);
+        let curve = make_closed_polyline2(&mut rg, 999, 1e-6);
         assert!(curve.is_closed());
 
         let mut buf = Vec::new();
@@ -317,19 +317,19 @@ mod tests {
 
         let mut cursor = Cursor::new(&buf);
         let recovered = read_tc_curve2_from(&mut cursor).unwrap();
-        check_curve2_round_trip(&curve, &recovered, tol);
+        check_polyline2_round_trip(&curve, &recovered, tol);
     }
 
     #[test]
-    fn round_trip_curve2_file() {
+    fn round_trip_polyline2_file() {
         let tol = 1e-4;
         let mut rg = RandomGeometry3::from_seed(13);
-        let curve = make_curve2(&mut rg, 500, 1e-6);
+        let curve = make_polyline2(&mut rg, 500, 1e-6);
 
-        let path = std::env::temp_dir().join("test_curve2_round_trip.tccurve2");
+        let path = std::env::temp_dir().join("test_polyline2_round_trip.tccurve2");
         write_tc_curve2_file(&path, &curve, tol).unwrap();
         let recovered = read_tc_curve2_file(&path).unwrap();
-        check_curve2_round_trip(&curve, &recovered, tol);
+        check_polyline2_round_trip(&curve, &recovered, tol);
     }
 
     #[test]
@@ -359,7 +359,7 @@ mod tests {
     }
 
     #[test]
-    fn invalid_magic_curve2_rejected() {
+    fn invalid_magic_polyline2_rejected() {
         let bad = b"NOPE0000\x00\x00";
         let mut cursor = Cursor::new(bad);
         assert!(read_tc_curve2_from(&mut cursor).is_err());
@@ -376,11 +376,12 @@ mod tests {
     /// would change how the curve resamples without any sign that it happened.
     #[test]
     fn missing_chord_tol_is_rejected() {
-        let item = Polyline2::new(vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]], false);
+        let item = TcPolyline2::new(vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]], false);
         let mut buf = Vec::new();
         polyline::write_one_to(&mut buf, &item, 1e-4).unwrap();
 
-        // Matched rather than unwrapped: `Curve2` is not `Debug`, so `unwrap_err` will not compile.
+        // Matched rather than unwrapped: `TcPolyline2` is not `Debug`, so `unwrap_err` will not
+        // compile.
         let mut cursor = Cursor::new(&buf);
         let err = match read_tc_curve2_from(&mut cursor) {
             Err(e) => e.to_string(),
@@ -411,13 +412,13 @@ mod tests {
     /// A collection has to keep its order and let its members differ from each other, which is what
     /// makes it able to hold a whole curve group rather than a uniform batch.
     #[test]
-    fn a_collection_of_curve2_round_trips_with_mixed_members() {
+    fn a_collection_of_polyline2_round_trips_with_mixed_members() {
         let tol = 1e-5;
         let mut rg = RandomGeometry3::from_seed(101);
         let curves = vec![
-            make_closed_curve2(&mut rg, 200, 1e-4),
-            make_curve2(&mut rg, 50, 1e-6),
-            make_closed_curve2(&mut rg, 75, 1e-3),
+            make_closed_polyline2(&mut rg, 200, 1e-4),
+            make_polyline2(&mut rg, 50, 1e-6),
+            make_closed_polyline2(&mut rg, 75, 1e-3),
         ];
 
         let mut buf = Vec::new();
@@ -426,7 +427,7 @@ mod tests {
 
         assert_eq!(back.len(), curves.len());
         for (a, b) in curves.iter().zip(back.iter()) {
-            check_curve2_round_trip(a, b, tol);
+            check_polyline2_round_trip(a, b, tol);
         }
 
         // The per-curve chord tolerances really are independent, not collapsed to a common one.
@@ -459,8 +460,8 @@ mod tests {
         let tol = 1e-5;
         let mut rg = RandomGeometry3::from_seed(303);
         let curves = vec![
-            make_closed_curve2(&mut rg, 120, 1e-4),
-            make_curve2(&mut rg, 60, 1e-4),
+            make_closed_polyline2(&mut rg, 120, 1e-4),
+            make_polyline2(&mut rg, 60, 1e-4),
         ];
 
         let path = std::env::temp_dir().join("engeom_tc_curves2_collection.tccurve2");
@@ -469,7 +470,7 @@ mod tests {
 
         assert_eq!(back.len(), 2);
         for (a, b) in curves.iter().zip(back.iter()) {
-            check_curve2_round_trip(a, b, tol);
+            check_polyline2_round_trip(a, b, tol);
         }
         let _ = std::fs::remove_file(&path);
     }
@@ -479,14 +480,14 @@ mod tests {
     #[test]
     fn the_collection_reader_accepts_a_single_curve_file() {
         let mut rg = RandomGeometry3::from_seed(404);
-        let curve = make_curve2(&mut rg, 30, 1e-6);
+        let curve = make_polyline2(&mut rg, 30, 1e-6);
 
         let mut buf = Vec::new();
         write_tc_curve2_to(&mut buf, &curve, 1e-5).unwrap();
 
         let back = read_tc_curves2_from(&mut Cursor::new(&buf)).unwrap();
         assert_eq!(back.len(), 1);
-        check_curve2_round_trip(&curve, &back[0], 1e-5);
+        check_polyline2_round_trip(&curve, &back[0], 1e-5);
     }
 
     /// ...and the single reader refuses a collection rather than returning its first member, which
@@ -495,8 +496,8 @@ mod tests {
     fn the_single_reader_refuses_a_collection() {
         let mut rg = RandomGeometry3::from_seed(505);
         let curves = vec![
-            make_curve2(&mut rg, 20, 1e-6),
-            make_curve2(&mut rg, 20, 1e-6),
+            make_polyline2(&mut rg, 20, 1e-6),
+            make_polyline2(&mut rg, 20, 1e-6),
         ];
 
         let mut buf = Vec::new();

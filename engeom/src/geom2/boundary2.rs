@@ -2,12 +2,12 @@
 //! with a positive and a negative side. Boundaries may be open or closed, which indicates whether
 //! the manifold is a closed loop that wraps back onto itself.
 //!
-//! A boundary is very similar to a [`Curve2`] element, except that while a `Curve2` is composed
+//! A boundary is very similar to a [`Polyline2`] element, except that while a `Polyline2` is composed
 //! entirely of line segments, a boundary may consist of different types of elements, all of which
 //! must implement the [`BoundaryElement2`] trait. Currently, only [`Segment2`] and [`Arc2`] are
 //! implemented.
 //!
-//! In comparison to a `Curve2`, a boundary can represent curved geometry with near-theoretical
+//! In comparison to a `Polyline2`, a boundary can represent curved geometry with near-theoretical
 //! precision, and without the use of approximation through large amounts of points.  When
 //! representing geometry with curved regions, boundaries will generally be more efficient and
 //! capable.

@@ -14,7 +14,7 @@
 
 use crate::common::PCoords;
 use crate::geom2::{
-    Curve2, CurveGroup2, Line2, Point2, Segment2, SurfacePoint2, UnitVec2, Vector2,
+    CurveGroup2, Line2, Point2, Polyline2, Segment2, SurfacePoint2, UnitVec2, Vector2,
 };
 use crate::geom3::{
     Curve3, CurveGroup3, Iso3, IsoExtensions3, Line3, Plane3, Point3, Segment3, SurfacePoint3,
@@ -367,22 +367,22 @@ impl PlanarMap {
     /// de-duplication that follows may leave fewer than two distinct points. A curve running
     /// along the plane normal collapses to a point this way and is an error rather than a
     /// degenerate curve.
-    pub fn curve_to_2d(&self, curve: &Curve3) -> Result<Curve2> {
+    pub fn curve_to_2d(&self, curve: &Curve3) -> Result<Polyline2> {
         let points = self.points_to_2d(curve.vertices());
-        Curve2::from_points(&points, curve.tol(), false)
+        Polyline2::from_points(&points, curve.tol(), false)
     }
 
     /// Lifts a two-dimensional curve in the plane's coordinates onto the plane in the world.
     ///
-    /// The tolerance carries over. A closed `Curve2` stores a repeated first vertex as its last,
+    /// The tolerance carries over. A closed `Polyline2` stores a repeated first vertex as its last,
     /// so the result repeats it too. This lets [`curve_to_2d`](Self::curve_to_2d) recover the
     /// closure on the way back.
     ///
     /// # Failure
     ///
-    /// Fails only if the curve cannot be rebuilt from its vertices, which a valid `Curve2` does
+    /// Fails only if the curve cannot be rebuilt from its vertices, which a valid `Polyline2` does
     /// not cause. The result type is retained so callers do not have to unwrap this conversion.
-    pub fn curve_to_3d(&self, curve: &Curve2) -> Result<Curve3> {
+    pub fn curve_to_3d(&self, curve: &Polyline2) -> Result<Curve3> {
         let points = self.points_to_3d(curve.points());
         Curve3::from_points(&points, curve.tol())
     }

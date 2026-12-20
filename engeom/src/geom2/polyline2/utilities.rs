@@ -1,9 +1,9 @@
 use crate::common::dist;
 use crate::common::hash::HashMap;
-use crate::{Curve2, Point2, Result};
+use crate::{Point2, Polyline2, Result};
 
-impl Curve2 {
-    /// This utility function takes a slice of `Curve2` instances and recursively determines merges
+impl Polyline2 {
+    /// This utility function takes a slice of `Polyline2` instances and recursively determines merges
     /// on them, end to front, until either there is only a single curve left, or there is no
     /// merge left that doesn't exceed the optional maximum distance threshold provided. The merges
     /// are represented as ordered sequences of indices into the original slice.
@@ -24,12 +24,12 @@ impl Curve2 {
     ///
     /// # Arguments
     ///
-    /// * `curves`: a vector of `Curve2` instances to perform the chain merge on
+    /// * `curves`: a vector of `Polyline2` instances to perform the chain merge on
     /// * `max_dist`: an optional maximum merge distance between the end of one curve and the front
     ///   of the candidate merge.
     ///
     /// returns: Vec<Vec<usize, Global>, Global>
-    pub fn chain_merge_indices(items: &[Curve2], max_dist: Option<f64>) -> Vec<Vec<usize>> {
+    pub fn chain_merge_indices(items: &[Polyline2], max_dist: Option<f64>) -> Vec<Vec<usize>> {
         let mut no_op = false;
         let max_dist = max_dist.unwrap_or(f64::MAX);
         let mut working = (0..items.len())
@@ -80,7 +80,7 @@ impl Curve2 {
         working.into_iter().map(|g| g.take_indices()).collect()
     }
 
-    /// This utility function takes ownership of a vector of `Curve2` instances and recursively
+    /// This utility function takes ownership of a vector of `Polyline2` instances and recursively
     /// merges them, end to front, until either there is only a single curve left, or there is no
     /// merge left that doesn't exceed the optional maximum distance threshold provided.
     ///
@@ -97,14 +97,14 @@ impl Curve2 {
     ///
     /// # Arguments
     ///
-    /// * `curves`: a vector of `Curve2` instances to perform the chain merge on
+    /// * `curves`: a vector of `Polyline2` instances to perform the chain merge on
     /// * `max_dist`: an optional maximum merge distance between the end of one curve and the front
     ///   of the candidate merge.
     ///
-    /// returns: Result<Vec<Curve2, Global>, Box<dyn Error, Global>>
-    pub fn chain_merge(curves: Vec<Curve2>, max_dist: Option<f64>) -> Result<Vec<Curve2>> {
-        let groups = Curve2::chain_merge_indices(&curves, max_dist);
-        let mut by_original: HashMap<usize, Curve2> = curves.into_iter().enumerate().collect();
+    /// returns: Result<Vec<Polyline2, Global>, Box<dyn Error, Global>>
+    pub fn chain_merge(curves: Vec<Polyline2>, max_dist: Option<f64>) -> Result<Vec<Polyline2>> {
+        let groups = Polyline2::chain_merge_indices(&curves, max_dist);
+        let mut by_original: HashMap<usize, Polyline2> = curves.into_iter().enumerate().collect();
         let mut result = Vec::new();
 
         for mut group in groups {
@@ -123,12 +123,12 @@ impl Curve2 {
 }
 
 struct MergeGroup<'a> {
-    curves: &'a [Curve2],
+    curves: &'a [Polyline2],
     indices: Vec<usize>,
 }
 
 impl<'a> MergeGroup<'a> {
-    fn new_single(curves: &'a [Curve2], item: usize) -> Self {
+    fn new_single(curves: &'a [Polyline2], item: usize) -> Self {
         Self {
             curves,
             indices: vec![item],
@@ -149,7 +149,7 @@ impl<'a> MergeGroup<'a> {
         self.curves[self.indices[0]].at_front().point
     }
 
-    fn concat_with<'b>(&self, other: &MergeGroup, curves: &'b [Curve2]) -> MergeGroup<'b> {
+    fn concat_with<'b>(&self, other: &MergeGroup, curves: &'b [Polyline2]) -> MergeGroup<'b> {
         MergeGroup {
             curves,
             indices: [self.indices.clone(), other.indices.clone()].concat(),
@@ -164,34 +164,34 @@ impl<'a> MergeGroup<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::curve2;
+    use crate::polyline2;
     use approx::assert_relative_eq;
     use rand::prelude::SliceRandom;
     use rand::rng;
 
-    fn curve0() -> Curve2 {
+    fn curve0() -> Polyline2 {
         // Open curve 9 long
-        curve2!((2, 2), (7, 2), (7, 6)).unwrap()
+        polyline2!((2, 2), (7, 2), (7, 6)).unwrap()
     }
 
-    fn curve1() -> Curve2 {
+    fn curve1() -> Polyline2 {
         // Open curve 7 long
-        curve2!(tol: 1e-4, closed: false; (5, 6), (1, 6), (1, 9)).unwrap()
+        polyline2!(tol: 1e-4, closed: false; (5, 6), (1, 6), (1, 9)).unwrap()
     }
 
-    fn curve2() -> Curve2 {
+    fn polyline2() -> Polyline2 {
         // Open curve 6 long
-        curve2!((7, 9), (13, 9)).unwrap()
+        polyline2!((7, 9), (13, 9)).unwrap()
     }
 
-    fn curve4() -> Curve2 {
+    fn curve4() -> Polyline2 {
         // Closed curve 10 long
-        curve2!(tol: 1e-4, closed: true; (8, 6), (8, 2), (9, 2), (9, 6)).unwrap()
+        polyline2!(tol: 1e-4, closed: true; (8, 6), (8, 2), (9, 2), (9, 6)).unwrap()
     }
 
-    fn curve5() -> Curve2 {
+    fn curve5() -> Polyline2 {
         // Closed curve 12 long
-        curve2!(tol: 1e-4, closed: true; (-1, 9), (-2, 9), (-2, 4), (-1, 4)).unwrap()
+        polyline2!(tol: 1e-4, closed: true; (-1, 9), (-2, 9), (-2, 4), (-1, 4)).unwrap()
     }
 
     #[test]
@@ -199,17 +199,17 @@ mod tests {
         // This is just a pre-test to verify that I constructed the sample geometry correctly
         assert_relative_eq!(9.0, curve0().length(), epsilon = 1e-10);
         assert_relative_eq!(7.0, curve1().length(), epsilon = 1e-10);
-        assert_relative_eq!(6.0, curve2().length(), epsilon = 1e-10);
+        assert_relative_eq!(6.0, polyline2().length(), epsilon = 1e-10);
         assert_relative_eq!(10.0, curve4().length(), epsilon = 1e-10);
         assert_relative_eq!(12.0, curve5().length(), epsilon = 1e-10);
         assert!(!curve0().is_closed);
         assert!(!curve1().is_closed);
-        assert!(!curve2().is_closed);
+        assert!(!polyline2().is_closed);
         assert!(curve4().is_closed);
         assert!(curve5().is_closed);
     }
 
-    fn find_curve(items: &[Curve2], len: f64, closed: bool) -> Option<&Curve2> {
+    fn find_curve(items: &[Polyline2], len: f64, closed: bool) -> Option<&Polyline2> {
         items
             .iter()
             .find(|c| (c.length() - len).abs() < 1e-6 && c.is_closed == closed)
@@ -218,12 +218,12 @@ mod tests {
     #[test]
     fn chain_merge_shuffle_no_max() {
         let mut rng = rng();
-        let samples = vec![curve0(), curve1(), curve2(), curve4(), curve5()];
+        let samples = vec![curve0(), curve1(), polyline2(), curve4(), curve5()];
         for _ in 0..100 {
             let mut shuffled = samples.clone();
             shuffled.shuffle(&mut rng);
 
-            let result = Curve2::chain_merge(shuffled, None).unwrap();
+            let result = Polyline2::chain_merge(shuffled, None).unwrap();
             assert_eq!(result.len(), 3);
 
             assert!(
@@ -247,12 +247,12 @@ mod tests {
     #[test]
     fn chain_merge_shuffle_with_max() {
         let mut rng = rng();
-        let samples = vec![curve0(), curve1(), curve2(), curve4(), curve5()];
+        let samples = vec![curve0(), curve1(), polyline2(), curve4(), curve5()];
         for _ in 0..100 {
             let mut shuffled = samples.clone();
             shuffled.shuffle(&mut rng);
 
-            let result = Curve2::chain_merge(shuffled, Some(2.0)).unwrap();
+            let result = Polyline2::chain_merge(shuffled, Some(2.0)).unwrap();
             assert_eq!(result.len(), 4);
 
             assert!(

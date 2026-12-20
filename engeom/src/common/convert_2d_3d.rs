@@ -3,7 +3,7 @@
 
 use crate::Result;
 use crate::common::SurfacePoint;
-use crate::geom2::{Curve2, Point2, UnitVec2, Vector2};
+use crate::geom2::{Point2, Polyline2, UnitVec2, Vector2};
 use crate::geom3::{Curve3, Point3, UnitVec3, Vector3};
 
 /// A trait for converting a 3D construct to a 2D construct by dropping the Z component.
@@ -99,7 +99,7 @@ impl To2D for &Vec<SurfacePoint<3>> {
 }
 
 impl To2D for Curve3 {
-    type T2D = Result<Curve2>;
+    type T2D = Result<Polyline2>;
 
     /// Converts a 3D curve to a 2D curve by dropping the Z component of each of its vertices,
     /// effectively projecting the curve into the X-Y plane.  The tolerance of the original curve
@@ -110,7 +110,7 @@ impl To2D for Curve3 {
     /// the tolerance, and the de-duplication which follows may leave fewer than two distinct
     /// points (for instance, when the original curve is parallel to the Z axis).
     fn to_2d(&self) -> Self::T2D {
-        Curve2::from_points(&self.vertices().to_2d(), self.tol(), false)
+        Polyline2::from_points(&self.vertices().to_2d(), self.tol(), false)
     }
 }
 
@@ -298,14 +298,14 @@ mod tests {
         )
         .unwrap();
 
-        let curve2 = curve.to_2d().unwrap();
-        assert_eq!(curve2.count(), 3);
-        assert!(!curve2.is_closed());
-        assert_relative_eq!(curve2.tol(), curve.tol());
-        assert_relative_eq!(curve2.points()[1].x, 1.0);
-        assert_relative_eq!(curve2.points()[1].y, 0.0);
-        assert_relative_eq!(curve2.points()[2].x, 1.0);
-        assert_relative_eq!(curve2.points()[2].y, 1.0);
+        let polyline2 = curve.to_2d().unwrap();
+        assert_eq!(polyline2.count(), 3);
+        assert!(!polyline2.is_closed());
+        assert_relative_eq!(polyline2.tol(), curve.tol());
+        assert_relative_eq!(polyline2.points()[1].x, 1.0);
+        assert_relative_eq!(polyline2.points()[1].y, 0.0);
+        assert_relative_eq!(polyline2.points()[2].x, 1.0);
+        assert_relative_eq!(polyline2.points()[2].y, 1.0);
     }
 
     #[test]
@@ -321,8 +321,8 @@ mod tests {
         )
         .unwrap();
 
-        let curve2 = curve.to_2d().unwrap();
-        assert!(curve2.is_closed());
+        let polyline2 = curve.to_2d().unwrap();
+        assert!(polyline2.is_closed());
     }
 
     #[test]

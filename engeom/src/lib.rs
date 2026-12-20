@@ -48,8 +48,8 @@ pub type DMatrix = na::DMatrix<f64>;
 
 // Extremely common 2D types
 pub use geom2::{
-    Arc2, Circle2, Curve2, CurveGroup2, CurveStation2, Iso2, KdTree2, Line2, Point2, SurfacePoint2,
-    SvdBasis2, UnitVec2, Vector2,
+    Arc2, Circle2, CurveGroup2, CurveStation2, Iso2, KdTree2, Line2, Point2, Polyline2,
+    SurfacePoint2, SvdBasis2, UnitVec2, Vector2,
 };
 
 // Extremely common 3D types
@@ -150,7 +150,7 @@ pub enum Smoothing {
 pub mod tests {
     use crate::io::{read_tc_curve2_from, read_tc_mesh_from};
 
-    use crate::{Curve2, Mesh3};
+    use crate::{Mesh3, Polyline2};
 
     /// Load a mesh with the stanford bunny reconstruction at resolution 4. The vertices are within
     /// 0.00000189 of the original ply file.
@@ -182,7 +182,7 @@ pub mod tests {
         Mesh3::from_data(data, false).unwrap()
     }
 
-    pub fn airfoil_curve() -> Curve2 {
+    pub fn airfoil_curve() -> Polyline2 {
         let bytes = include_bytes!("../tests/data/airfoil-0.tccurve2");
         let mut working = bytes.as_slice();
         read_tc_curve2_from(&mut working).unwrap()

@@ -5,7 +5,7 @@ use crate::conversions::{
     dvec_from_array, dvec_to_array, points_to_array, vectors_to_array,
 };
 use crate::geom2::{
-    Curve2, CurveGroup2, Line2, Point2, Segment2, SplineProjection, SurfacePoint2, Vector2,
+    CurveGroup2, Line2, Point2, Polyline2, Segment2, SplineProjection, SurfacePoint2, Vector2,
 };
 use engeom::common::To2D;
 use engeom::geom3::IsoExtensions3;
@@ -2159,12 +2159,12 @@ impl Curve3 {
         Self::from_inner(self.inner.new_transformed_by(iso.get_inner()))
     }
 
-    fn to_2d(&self) -> PyResult<crate::geom2::Curve2> {
+    fn to_2d(&self) -> PyResult<crate::geom2::Polyline2> {
         let c = self
             .inner
             .to_2d()
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        Ok(crate::geom2::Curve2::from_inner(c))
+        Ok(crate::geom2::Polyline2::from_inner(c))
     }
 
     #[staticmethod]
@@ -2472,15 +2472,15 @@ impl PlanarMap {
         Segment3::from_inner(self.inner.segment_to_3d(segment.get_inner()))
     }
 
-    fn curve_to_2d(&self, curve: Curve3) -> PyResult<Curve2> {
+    fn curve_to_2d(&self, curve: Curve3) -> PyResult<Polyline2> {
         let flat = self
             .inner
             .curve_to_2d(curve.get_inner())
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        Ok(Curve2::from_inner(flat))
+        Ok(Polyline2::from_inner(flat))
     }
 
-    fn curve_to_3d(&self, curve: Curve2) -> PyResult<Curve3> {
+    fn curve_to_3d(&self, curve: Polyline2) -> PyResult<Curve3> {
         let lifted = self
             .inner
             .curve_to_3d(curve.get_inner())
