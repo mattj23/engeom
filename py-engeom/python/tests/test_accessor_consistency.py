@@ -129,8 +129,8 @@ DELIBERATE_METHODS = {
     "Boundary2.at_start",
     "Polyline2.at_back",
     "Polyline2.at_front",
-    "Curve3.at_back",
-    "Curve3.at_front",
+    "Polyline3.at_back",
+    "Polyline3.at_front",
     # Gauss-Legendre quadrature over the parameter range, so a real computation rather than a
     # value the spline is holding.
     "CubicSpline2.arc_length",

@@ -114,7 +114,7 @@ fn register_geom3(parent_module: &Bound<'_, PyModule>) -> PyResult<()> {
     child.add_class::<half_edge3::BestEffortOpts>()?;
     child.add_class::<half_edge3::DecimateReport>()?;
     child.add_class::<half_edge3::DecimateStats>()?;
-    child.add_class::<geom3::Curve3>()?;
+    child.add_class::<geom3::Polyline3>()?;
     child.add_class::<geom3::CurveStation3>()?;
     child.add_class::<geom3::CurveGroup3>()?;
     child.add_class::<geom3::PlanarMap>()?;

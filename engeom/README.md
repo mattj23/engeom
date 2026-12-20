@@ -31,7 +31,7 @@ Because this is a metrology-focused library, the order of priority for algorithm
 * **Sensor models** (`sensors`): pinhole camera and laser profile sensors.
 
 Types that exist in both two and three dimensions carry a `2` or `3` suffix (`Circle2`/`Circle3`,
-`Polyline2`/`Curve3`, and so on). `Point2/3`, `Vector2/3`, and `Iso2/3` are aliases over `parry2d-f64`/
+`Polyline2`/`Polyline3`, and so on). `Point2/3`, `Vector2/3`, and `Iso2/3` are aliases over `parry2d-f64`/
 `parry3d-f64`, re-exported as `engeom::na`.
 
 ## Features

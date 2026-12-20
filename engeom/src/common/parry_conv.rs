@@ -296,7 +296,7 @@ impl FromParry<ParryRay3> for Ray<3> {
 // ================================================================================================
 // Buffers of points
 //
-// `Mesh3::points`, `Polyline2::points` and `Curve3::vertices` hand out a borrowed slice of the
+// `Mesh3::points`, `Polyline2::points` and `Polyline3::vertices` hand out a borrowed slice of the
 // shape's own vertex storage, and there are hundreds of call sites which depend on that
 // signature. Copying would turn every one of them into an allocation, so the borrow is
 // reinterpreted instead.

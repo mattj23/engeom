@@ -4,7 +4,7 @@
 use crate::Result;
 use crate::common::SurfacePoint;
 use crate::geom2::{Point2, Polyline2, UnitVec2, Vector2};
-use crate::geom3::{Curve3, Point3, UnitVec3, Vector3};
+use crate::geom3::{Point3, Polyline3, UnitVec3, Vector3};
 
 /// A trait for converting a 3D construct to a 2D construct by dropping the Z component.
 pub trait To2D {
@@ -98,7 +98,7 @@ impl To2D for &Vec<SurfacePoint<3>> {
     }
 }
 
-impl To2D for Curve3 {
+impl To2D for Polyline3 {
     type T2D = Result<Polyline2>;
 
     /// Converts a 3D curve to a 2D curve by dropping the Z component of each of its vertices,
@@ -287,8 +287,8 @@ mod tests {
     }
 
     #[test]
-    fn curve3_to_2d_drops_z() {
-        let curve = Curve3::from_points(
+    fn polyline3_to_2d_drops_z() {
+        let curve = Polyline3::from_points(
             &[
                 Point3::new(0.0, 0.0, 5.0),
                 Point3::new(1.0, 0.0, 6.0),
@@ -309,8 +309,8 @@ mod tests {
     }
 
     #[test]
-    fn curve3_to_2d_detects_closure() {
-        let curve = Curve3::from_points(
+    fn polyline3_to_2d_detects_closure() {
+        let curve = Polyline3::from_points(
             &[
                 Point3::new(0.0, 0.0, 1.0),
                 Point3::new(1.0, 0.0, 2.0),
@@ -326,9 +326,9 @@ mod tests {
     }
 
     #[test]
-    fn curve3_to_2d_fails_when_degenerate() {
+    fn polyline3_to_2d_fails_when_degenerate() {
         // A curve parallel to the Z axis collapses to a single point in the X-Y plane
-        let curve = Curve3::from_points(
+        let curve = Polyline3::from_points(
             &[
                 Point3::new(1.0, 2.0, 0.0),
                 Point3::new(1.0, 2.0, 1.0),

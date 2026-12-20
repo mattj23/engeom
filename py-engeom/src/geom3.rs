@@ -2057,12 +2057,12 @@ impl CurveStation3 {
 }
 
 #[pyclass(from_py_object, module = "engeom.geom3")]
-pub struct Curve3 {
-    inner: engeom::Curve3,
+pub struct Polyline3 {
+    inner: engeom::Polyline3,
     points: Option<Py<PyArray2<f64>>>,
 }
 
-impl Clone for Curve3 {
+impl Clone for Polyline3 {
     fn clone(&self) -> Self {
         Self {
             inner: self.inner.clone(),
@@ -2071,12 +2071,12 @@ impl Clone for Curve3 {
     }
 }
 
-impl Curve3 {
-    pub fn get_inner(&self) -> &engeom::Curve3 {
+impl Polyline3 {
+    pub fn get_inner(&self) -> &engeom::Polyline3 {
         &self.inner
     }
 
-    pub fn from_inner(inner: engeom::Curve3) -> Self {
+    pub fn from_inner(inner: engeom::Polyline3) -> Self {
         Self {
             inner,
             points: None,
@@ -2085,12 +2085,12 @@ impl Curve3 {
 }
 
 #[pymethods]
-impl Curve3 {
+impl Polyline3 {
     #[new]
     #[pyo3(signature=(points, tol=1.0e-6))]
     fn new(points: PyReadonlyArray2<'_, f64>, tol: f64) -> PyResult<Self> {
         let points = array_to_points3(&points.as_array())?;
-        let inner = engeom::Curve3::from_points(&points, tol)
+        let inner = engeom::Polyline3::from_points(&points, tol)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok(Self::from_inner(inner))
     }
@@ -2107,7 +2107,7 @@ impl Curve3 {
 
     fn __repr__(&self) -> String {
         format!(
-            "<Curve3 {} points, {} long>",
+            "<Polyline3 {} points, {} long>",
             self.inner.vertices().len(),
             self.inner.length()
         )
@@ -2169,8 +2169,8 @@ impl Curve3 {
 
     #[staticmethod]
     fn load_tccurve3(path: PathBuf) -> PyResult<Self> {
-        let curve =
-            engeom::Curve3::load_tccurve3(&path).map_err(|e| PyIOError::new_err(e.to_string()))?;
+        let curve = engeom::Polyline3::load_tccurve3(&path)
+            .map_err(|e| PyIOError::new_err(e.to_string()))?;
         Ok(Self::from_inner(curve))
     }
 
@@ -2216,7 +2216,7 @@ impl CurveGroup3 {
 #[pymethods]
 impl CurveGroup3 {
     #[new]
-    fn new(curves: Vec<Curve3>) -> PyResult<Self> {
+    fn new(curves: Vec<Polyline3>) -> PyResult<Self> {
         let inner =
             engeom::CurveGroup3::new(curves.iter().map(|c| c.get_inner().clone()).collect())
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
@@ -2224,11 +2224,11 @@ impl CurveGroup3 {
     }
 
     #[getter]
-    fn curves(&self) -> Vec<Curve3> {
+    fn curves(&self) -> Vec<Polyline3> {
         self.inner
             .curves()
             .iter()
-            .map(|c| Curve3::from_inner(c.clone()))
+            .map(|c| Polyline3::from_inner(c.clone()))
             .collect()
     }
 
@@ -2251,7 +2251,9 @@ impl CurveGroup3 {
             let mut picked = Vec::with_capacity(indices.slicelength);
             let mut i = indices.start;
             for _ in 0..indices.slicelength {
-                picked.push(Curve3::from_inner(self.inner.curves()[i as usize].clone()));
+                picked.push(Polyline3::from_inner(
+                    self.inner.curves()[i as usize].clone(),
+                ));
                 i += indices.step;
             }
             return picked.into_bound_py_any(py);
@@ -2263,7 +2265,7 @@ impl CurveGroup3 {
         if i < 0 || i >= n {
             return Err(PyIndexError::new_err("curve group index out of range"));
         }
-        Curve3::from_inner(self.inner.curves()[i as usize].clone()).into_bound_py_any(py)
+        Polyline3::from_inner(self.inner.curves()[i as usize].clone()).into_bound_py_any(py)
     }
 
     fn __iter__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyIterator>> {
@@ -2472,7 +2474,7 @@ impl PlanarMap {
         Segment3::from_inner(self.inner.segment_to_3d(segment.get_inner()))
     }
 
-    fn curve_to_2d(&self, curve: Curve3) -> PyResult<Polyline2> {
+    fn curve_to_2d(&self, curve: Polyline3) -> PyResult<Polyline2> {
         let flat = self
             .inner
             .curve_to_2d(curve.get_inner())
@@ -2480,12 +2482,12 @@ impl PlanarMap {
         Ok(Polyline2::from_inner(flat))
     }
 
-    fn curve_to_3d(&self, curve: Polyline2) -> PyResult<Curve3> {
+    fn curve_to_3d(&self, curve: Polyline2) -> PyResult<Polyline3> {
         let lifted = self
             .inner
             .curve_to_3d(curve.get_inner())
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        Ok(Curve3::from_inner(lifted))
+        Ok(Polyline3::from_inner(lifted))
     }
 
     fn curve_group_to_2d(&self, group: CurveGroup3) -> PyResult<CurveGroup2> {

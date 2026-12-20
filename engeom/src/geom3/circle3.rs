@@ -274,7 +274,7 @@ impl ops::Mul<&Circle3> for &Iso3 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Curve3;
+    use crate::Polyline3;
     use crate::common::linear_space;
     use crate::common::random_geometry::RandomGeometry3;
     use crate::geom3::IsoExtensions3;
@@ -457,7 +457,7 @@ mod tests {
         for _ in 0..n {
             let circle = random_circle(&mut rg);
             let points = sample_circle_points(&circle, 1000);
-            let curve = Curve3::from_points(&points, 1e-10)?;
+            let curve = Polyline3::from_points(&points, 1e-10)?;
 
             for _ in 0..10 {
                 let test_pt = rg.point(10.0);

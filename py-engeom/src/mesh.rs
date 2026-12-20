@@ -6,7 +6,9 @@ use crate::conversions::{
     scalars_to_array, unit_vectors_to_array,
 };
 use crate::geom2::CurveGroup2;
-use crate::geom3::{Curve3, CurveGroup3, Iso3, PlanarMap, Plane3, Point3, SurfacePoint3, Vector3};
+use crate::geom3::{
+    CurveGroup3, Iso3, PlanarMap, Plane3, Point3, Polyline3, SurfacePoint3, Vector3,
+};
 use crate::metrology::Distance3;
 use crate::point_cloud::{PointCloud3, lptf3_load_from_args};
 use engeom::Selection;
@@ -503,7 +505,7 @@ impl Mesh3 {
         Ok(Self::from_inner(inner))
     }
 
-    fn patch_boundaries(&self) -> PyResult<Vec<Curve3>> {
+    fn patch_boundaries(&self) -> PyResult<Vec<Polyline3>> {
         // TODO: Is this actually used? What's the difference between it and `boundary_curves`?
         let boundaries = self
             .inner
@@ -512,9 +514,9 @@ impl Mesh3 {
 
         let mut result = Vec::new();
         for b in boundaries.iter() {
-            let c = engeom::Curve3::from_points(b, 1.0e-6)
+            let c = engeom::Polyline3::from_points(b, 1.0e-6)
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
-            result.push(Curve3::from_inner(c))
+            result.push(Polyline3::from_inner(c))
         }
 
         Ok(result)
@@ -583,7 +585,7 @@ impl Mesh3 {
         Ok(points_to_array(&centers).into_pyarray(py))
     }
 
-    fn boundary_curves(&self) -> PyResult<Vec<Curve3>> {
+    fn boundary_curves(&self) -> PyResult<Vec<Polyline3>> {
         let edges = self
             .inner
             .compute_edges()
@@ -597,10 +599,10 @@ impl Mesh3 {
                 points.push(point);
             }
 
-            let c = engeom::Curve3::from_points(&points, 1.0e-6)
+            let c = engeom::Polyline3::from_points(&points, 1.0e-6)
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
 
-            curves.push(Curve3::from_inner(c));
+            curves.push(Polyline3::from_inner(c));
         }
         Ok(curves)
     }

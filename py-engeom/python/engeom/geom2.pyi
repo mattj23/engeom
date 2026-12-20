@@ -1156,10 +1156,10 @@ class Polyline2:
         """
         ...
 
-    def to_3d(self) -> geom3.Curve3:
+    def to_3d(self) -> geom3.Polyline3:
         """
         Convert the curve to a 3D curve by adding a z-coordinate of 0 to all points.
-        :return: a new `Curve3` object representing the curve in 3D space.
+        :return: a new `Polyline3` object representing the curve in 3D space.
         """
         ...
 

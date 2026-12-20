@@ -11,7 +11,7 @@ import pytest
 
 from engeom.geom2 import Polyline2, Line2, Point2, Segment2, SurfacePoint2, Vector2
 from engeom.geom3 import (
-    Curve3,
+    Polyline3,
     Line3,
     Mesh3,
     PlanarMap,
@@ -158,7 +158,7 @@ def test_curves_round_trip_and_keep_closure():
     assert square.is_closed
 
     lifted = m.curve_to_3d(square)
-    assert isinstance(lifted, Curve3)
+    assert isinstance(lifted, Polyline3)
     assert lifted.length == pytest.approx(square.length)
 
     back = m.curve_to_2d(lifted)

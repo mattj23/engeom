@@ -1,7 +1,7 @@
 //! Curve (2d and 3d) serialization for the practical tol-compression format.
 //!
 //! This is a thin adapter over the [`tol_compress`] crate: it converts between engeom's [`Polyline2`]
-//! and [`Curve3`] and that crate's 2D and 3D polyline containers, and adds nothing of its
+//! and [`Polyline3`] and that crate's 2D and 3D polyline containers, and adds nothing of its
 //! own. The `tol` parameter throughout is the maximum acceptable round-trip position error for any
 //! vertex, in the same units as the coordinates.
 //!
@@ -28,7 +28,7 @@
 
 use crate::Result;
 use crate::geom2::Polyline2;
-use crate::geom3::Curve3;
+use crate::geom3::Polyline3;
 use std::io::{Read, Write};
 use std::path::Path;
 use tol_compress::{Polyline2 as TcPolyline2, Polyline3 as TcPolyline3, polyline};
@@ -94,8 +94,8 @@ pub fn read_tc_curve2_file(path: &Path) -> Result<Polyline2> {
 /// Smaller `tol` values produce more accurate output at the cost of more bytes per vertex.
 ///
 /// Use [`write_tc_curve3_file`] for the common case of writing directly to a file path.
-pub fn write_tc_curve3_to<W: Write>(writer: &mut W, curve: &Curve3, tol: f64) -> Result<()> {
-    polyline::write_one_to(writer, &curve3_item(curve), tol)?;
+pub fn write_tc_curve3_to<W: Write>(writer: &mut W, curve: &Polyline3, tol: f64) -> Result<()> {
+    polyline::write_one_to(writer, &polyline3_item(curve), tol)?;
     Ok(())
 }
 
@@ -105,19 +105,19 @@ pub fn write_tc_curve3_to<W: Write>(writer: &mut W, curve: &Curve3, tol: f64) ->
 /// write time.
 ///
 /// Use [`read_tc_curve3_file`] for the common case of reading from a file path.
-pub fn read_tc_curve3_from<R: Read>(reader: &mut R) -> Result<Curve3> {
-    curve3_from(polyline::read_one_from::<R, 3>(reader)?)
+pub fn read_tc_curve3_from<R: Read>(reader: &mut R) -> Result<Polyline3> {
+    polyline3_from(polyline::read_one_from::<R, 3>(reader)?)
 }
 
 /// Write a 3D curve to a tccurve3 file at the given path. See [`write_tc_curve3_to`] for format details.
-pub fn write_tc_curve3_file(path: &Path, curve: &Curve3, tol: f64) -> Result<()> {
-    polyline::write_one_file(path, &curve3_item(curve), tol)?;
+pub fn write_tc_curve3_file(path: &Path, curve: &Polyline3, tol: f64) -> Result<()> {
+    polyline::write_one_file(path, &polyline3_item(curve), tol)?;
     Ok(())
 }
 
 /// Read a 3D curve from a tccurve3 file at the given path. See [`read_tc_curve3_from`] for format details.
-pub fn read_tc_curve3_file(path: &Path) -> Result<Curve3> {
-    curve3_from(polyline::read_one_file::<3>(path)?)
+pub fn read_tc_curve3_file(path: &Path) -> Result<Polyline3> {
+    polyline3_from(polyline::read_one_file::<3>(path)?)
 }
 
 // ================================================================================================
@@ -173,8 +173,8 @@ pub fn read_tc_curves2_file(path: &Path) -> Result<Vec<Polyline2>> {
 /// [`crate::geom3::CurveGroup3`] is written with.
 ///
 /// Use [`write_tc_curves3_file`] for the common case of writing directly to a file path.
-pub fn write_tc_curves3_to<W: Write>(writer: &mut W, curves: &[Curve3], tol: f64) -> Result<()> {
-    let items: Vec<TcPolyline3> = curves.iter().map(curve3_item).collect();
+pub fn write_tc_curves3_to<W: Write>(writer: &mut W, curves: &[Polyline3], tol: f64) -> Result<()> {
+    let items: Vec<TcPolyline3> = curves.iter().map(polyline3_item).collect();
     polyline::write_to(writer, &items, tol)?;
     Ok(())
 }
@@ -183,25 +183,25 @@ pub fn write_tc_curves3_to<W: Write>(writer: &mut W, curves: &[Curve3], tol: f64
 /// written.
 ///
 /// Use [`read_tc_curves3_file`] for the common case of reading from a file path.
-pub fn read_tc_curves3_from<R: Read>(reader: &mut R) -> Result<Vec<Curve3>> {
+pub fn read_tc_curves3_from<R: Read>(reader: &mut R) -> Result<Vec<Polyline3>> {
     polyline::read_from::<R, 3>(reader)?
         .into_iter()
-        .map(curve3_from)
+        .map(polyline3_from)
         .collect()
 }
 
 /// Write any number of 3D curves to a tccurve3 file. See [`write_tc_curves3_to`].
-pub fn write_tc_curves3_file(path: &Path, curves: &[Curve3], tol: f64) -> Result<()> {
-    let items: Vec<TcPolyline3> = curves.iter().map(curve3_item).collect();
+pub fn write_tc_curves3_file(path: &Path, curves: &[Polyline3], tol: f64) -> Result<()> {
+    let items: Vec<TcPolyline3> = curves.iter().map(polyline3_item).collect();
     polyline::write_file(path, &items, tol)?;
     Ok(())
 }
 
 /// Read any number of 3D curves from a tccurve3 file. See [`read_tc_curves3_from`].
-pub fn read_tc_curves3_file(path: &Path) -> Result<Vec<Curve3>> {
+pub fn read_tc_curves3_file(path: &Path) -> Result<Vec<Polyline3>> {
     polyline::read_file::<3>(path)?
         .into_iter()
-        .map(curve3_from)
+        .map(polyline3_from)
         .collect()
 }
 
@@ -222,17 +222,17 @@ fn polyline2_from(item: TcPolyline2) -> Result<Polyline2> {
     Polyline2::from_points(&points, tol, item.closed)
 }
 
-/// A 3D curve as a storable polyline. `Curve3` has no notion of closure, so the flag is always
+/// A 3D curve as a storable polyline. `Polyline3` has no notion of closure, so the flag is always
 /// false and a file claiming otherwise is refused on read rather than quietly flattened.
-fn curve3_item(curve: &Curve3) -> TcPolyline3 {
+fn polyline3_item(curve: &Polyline3) -> TcPolyline3 {
     let points = curve.vertices().iter().map(|p| [p.x, p.y, p.z]).collect();
     TcPolyline3::new(points, false).with_meta(CHORD_TOL, curve.tol())
 }
 
-/// The inverse of [`curve3_item`].
-fn curve3_from(item: TcPolyline3) -> Result<Curve3> {
+/// The inverse of [`polyline3_item`].
+fn polyline3_from(item: TcPolyline3) -> Result<Polyline3> {
     if item.closed {
-        return Err("tccurve3 file is marked closed, which a Curve3 cannot represent".into());
+        return Err("tccurve3 file is marked closed, which a Polyline3 cannot represent".into());
     }
     let tol = chord_tol(&item.metadata, "tccurve3 file")?;
     let points: Vec<_> = item
@@ -240,7 +240,7 @@ fn curve3_from(item: TcPolyline3) -> Result<Curve3> {
         .iter()
         .map(|p| crate::Point3::new(p[0], p[1], p[2]))
         .collect();
-    Curve3::from_points(&points, tol)
+    Polyline3::from_points(&points, tol)
 }
 
 #[cfg(test)]
@@ -267,11 +267,11 @@ mod tests {
         Polyline2::from_points(&points, tol, true).unwrap()
     }
 
-    fn make_curve3(rg: &mut RandomGeometry3, n: usize, tol: f64) -> Curve3 {
+    fn make_polyline3(rg: &mut RandomGeometry3, n: usize, tol: f64) -> Polyline3 {
         let points: Vec<Point3> = (0..n)
             .map(|_| Point3::new(rg.f64_sym(100.0), rg.f64_sym(100.0), rg.f64_sym(100.0)))
             .collect();
-        Curve3::from_points(&points, tol).unwrap()
+        Polyline3::from_points(&points, tol).unwrap()
     }
 
     fn check_polyline2_round_trip(original: &Polyline2, recovered: &Polyline2, tol: f64) {
@@ -283,7 +283,7 @@ mod tests {
         }
     }
 
-    fn check_curve3_round_trip(original: &Curve3, recovered: &Curve3, tol: f64) {
+    fn check_polyline3_round_trip(original: &Polyline3, recovered: &Polyline3, tol: f64) {
         assert_eq!(original.vertices().len(), recovered.vertices().len());
         assert_eq!(original.tol(), recovered.tol());
         for (a, b) in original.vertices().iter().zip(recovered.vertices().iter()) {
@@ -333,29 +333,29 @@ mod tests {
     }
 
     #[test]
-    fn round_trip_curve3_bytes() {
+    fn round_trip_polyline3_bytes() {
         let tol = 1e-4;
         let mut rg = RandomGeometry3::from_seed(42);
-        let curve = make_curve3(&mut rg, 1000, 1e-6);
+        let curve = make_polyline3(&mut rg, 1000, 1e-6);
 
         let mut buf = Vec::new();
         write_tc_curve3_to(&mut buf, &curve, tol).unwrap();
 
         let mut cursor = Cursor::new(&buf);
         let recovered = read_tc_curve3_from(&mut cursor).unwrap();
-        check_curve3_round_trip(&curve, &recovered, tol);
+        check_polyline3_round_trip(&curve, &recovered, tol);
     }
 
     #[test]
-    fn round_trip_curve3_file() {
+    fn round_trip_polyline3_file() {
         let tol = 1e-4;
         let mut rg = RandomGeometry3::from_seed(99);
-        let curve = make_curve3(&mut rg, 500, 1e-6);
+        let curve = make_polyline3(&mut rg, 500, 1e-6);
 
-        let path = std::env::temp_dir().join("test_curve3_round_trip.tccurve3");
+        let path = std::env::temp_dir().join("test_polyline3_round_trip.tccurve3");
         write_tc_curve3_file(&path, &curve, tol).unwrap();
         let recovered = read_tc_curve3_file(&path).unwrap();
-        check_curve3_round_trip(&curve, &recovered, tol);
+        check_polyline3_round_trip(&curve, &recovered, tol);
     }
 
     #[test]
@@ -366,7 +366,7 @@ mod tests {
     }
 
     #[test]
-    fn invalid_magic_curve3_rejected() {
+    fn invalid_magic_polyline3_rejected() {
         let bad = b"NOPE0000\x00\x00";
         let mut cursor = Cursor::new(bad);
         assert!(read_tc_curve3_from(&mut cursor).is_err());
@@ -396,7 +396,7 @@ mod tests {
     #[test]
     fn wrong_dimension_is_rejected() {
         let mut rg = RandomGeometry3::from_seed(5);
-        let curve = make_curve3(&mut rg, 50, 1e-6);
+        let curve = make_polyline3(&mut rg, 50, 1e-6);
 
         let mut buf = Vec::new();
         write_tc_curve3_to(&mut buf, &curve, 1e-4).unwrap();
@@ -437,12 +437,12 @@ mod tests {
     }
 
     #[test]
-    fn a_collection_of_curve3_round_trips() {
+    fn a_collection_of_polyline3_round_trips() {
         let tol = 1e-5;
         let mut rg = RandomGeometry3::from_seed(202);
         let curves = vec![
-            make_curve3(&mut rg, 300, 1e-6),
-            make_curve3(&mut rg, 40, 1e-4),
+            make_polyline3(&mut rg, 300, 1e-6),
+            make_polyline3(&mut rg, 40, 1e-4),
         ];
 
         let mut buf = Vec::new();
@@ -451,7 +451,7 @@ mod tests {
 
         assert_eq!(back.len(), curves.len());
         for (a, b) in curves.iter().zip(back.iter()) {
-            check_curve3_round_trip(a, b, tol);
+            check_polyline3_round_trip(a, b, tol);
         }
     }
 

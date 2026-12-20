@@ -2220,11 +2220,11 @@ impl Polyline2 {
         Self::from_inner(self.inner.new_transformed_by(iso.get_inner()))
     }
 
-    fn to_3d(&self) -> PyResult<crate::geom3::Curve3> {
+    fn to_3d(&self) -> PyResult<crate::geom3::Polyline3> {
         let points = self.inner.points().to_3d();
-        let c = engeom::Curve3::from_points(&points, self.inner.tol())
+        let c = engeom::Polyline3::from_points(&points, self.inner.tol())
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        Ok(crate::geom3::Curve3::from_inner(c))
+        Ok(crate::geom3::Polyline3::from_inner(c))
     }
 
     fn offset_vertices(&self, offset: f64) -> PyResult<Self> {

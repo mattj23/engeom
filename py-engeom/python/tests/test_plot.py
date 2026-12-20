@@ -30,7 +30,7 @@ from matplotlib.text import Annotation
 from engeom.airfoil2 import AfGeometry, OrientFwdAft, OrientUpperLower
 from engeom.geom2 import (Aabb2, Arc2, BoundaryData2, Circle2, CubicSpline2, Polyline2, Line2, Point2,
                           Segment2, SurfacePoint2, Vector2)
-from engeom.geom3 import (Aabb3, Circle3, Curve3, Iso3, Line3, Mesh3, Plane3, Point3, PointCloud3,
+from engeom.geom3 import (Aabb3, Circle3, Polyline3, Iso3, Line3, Mesh3, Plane3, Point3, PointCloud3,
                           Vector3)
 from engeom.metrology import Distance2, Distance3
 from engeom.plot import LabelPlace
@@ -783,7 +783,7 @@ def test_viewport_draw_line_honors_a_zero_start():
 
 def test_viewport_draw_curve_projects_the_curve_vertices():
     view = new_viewport()
-    curve = Curve3(numpy.array([[0.0, 0.0, 0.0], [1.0, 2.0, 5.0], [3.0, 1.0, 9.0]]), tol=1.0e-6)
+    curve = Polyline3(numpy.array([[0.0, 0.0, 0.0], [1.0, 2.0, 5.0], [3.0, 1.0, 9.0]]), tol=1.0e-6)
     line = view.draw_curve(curve)[0]
     # Under the identity view, projecting is just dropping z.
     assert list(line.get_xdata()) == pytest.approx([0.0, 1.0, 3.0], abs=TOL)

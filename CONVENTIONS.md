@@ -19,7 +19,7 @@ One of the things I struggled the most with while writing and using the library 
 
 For now, these are the guidelines for user-facing structs that represent some conceptual entity (geometric primitives, for example):
 
-- Shorter names are better, but they should accurately represent the concept. An example of where I _failed_ at this was the `Curve2`/`Curve3` entities: both are polylines, and both wore the name of the general category that a polyline is only one kind of. The 2D one is now `Polyline2`. `Curve2` is deliberately left free for the category itself, which `Segment2`, `Arc2`, `Circle2`, the polyline and the composite all belong to; see `CURVE_TAXONOMY.md` for the taxonomy and the ISO 10303-42 framing it follows.
+- Shorter names are better, but they should accurately represent the concept. An example of where I _failed_ at this was the `Curve2`/`Curve3` entities: both are polylines, and both wore the name of the general category that a polyline is only one kind of. They are now `Polyline2` and `Polyline3`. `Curve2` is deliberately left free for the category itself, which `Segment2`, `Arc2`, `Circle2`, the polyline and the composite all belong to; `Curve3` is left free for its 3D peer, which waits on a second 3D curve kind to make a trait worth having. See `CURVE_TAXONOMY.md` for the taxonomy and the ISO 10303-42 framing it follows.
 - If it is possible that a similar concept exists in a different number of dimensions, use the suffix `2` or `3` in the entity name, _even if `engeom` does not implement a version for the other dimension_.  Only entities that are conceptually identical across dimensions _or_ are a generic implementation from which the 2D/3D versions are derived should be named without a dimension number suffix.
 
 > [!NOTE]

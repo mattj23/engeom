@@ -21,7 +21,7 @@ pub struct CurveStation3<'a> {
 
     fraction: f64,
 
-    curve: &'a Curve3,
+    curve: &'a Polyline3,
 }
 
 impl<'a> CurveStation3<'a> {
@@ -30,7 +30,7 @@ impl<'a> CurveStation3<'a> {
         direction: UnitVec3,
         index: usize,
         fraction: f64,
-        curve: &'a Curve3,
+        curve: &'a Polyline3,
     ) -> Self {
         Self {
             point,
@@ -63,7 +63,7 @@ impl<'a> CurveStation3<'a> {
         self.fraction
     }
 
-    pub fn curve(&self) -> &'a Curve3 {
+    pub fn curve(&self) -> &'a Polyline3 {
         self.curve
     }
 
@@ -90,13 +90,13 @@ impl<'a> CurveStation3<'a> {
 }
 
 #[derive(Clone)]
-pub struct Curve3 {
+pub struct Polyline3 {
     line: Polyline,
     lengths: Vec<f64>,
     tol: f64,
 }
 
-impl Curve3 {
+impl Polyline3 {
     pub fn vtx(&self, i: usize) -> Point3 {
         self.vertices()[i]
     }
@@ -141,7 +141,7 @@ impl Curve3 {
     /// returning part of a collection would silently discard the rest. Use
     /// [`crate::geom3::CurveGroup3::load_tccurve3`] for those.
     ///
-    /// A `Curve3` has no notion of being closed, so a file marked closed is refused rather than
+    /// A `Polyline3` has no notion of being closed, so a file marked closed is refused rather than
     /// quietly flattened into an open curve.
     pub fn load_tccurve3(path: &Path) -> Result<Self> {
         read_tc_curve3_file(path)
@@ -281,8 +281,8 @@ impl Curve3 {
         self.at_vertex(self.count() - 1)
     }
 
-    pub fn iter(&self) -> Curve3Iterator<'_> {
-        Curve3Iterator {
+    pub fn iter(&self) -> Polyline3Iterator<'_> {
+        Polyline3Iterator {
             curve: self,
             index: 0,
         }
@@ -308,7 +308,7 @@ impl Curve3 {
     }
 }
 
-fn smooth_by_polynomial<const D: usize>(curve: &Curve3, window_size: f64) -> Result<Curve3> {
+fn smooth_by_polynomial<const D: usize>(curve: &Polyline3, window_size: f64) -> Result<Polyline3> {
     let mut new_points = Vec::new();
     for window in curve.window_iter(window_size) {
         let points = window
@@ -341,17 +341,17 @@ fn smooth_by_polynomial<const D: usize>(curve: &Curve3, window_size: f64) -> Res
         new_points.push(svd_t.inverse() * Point3::new(x, y, 0.0));
     }
 
-    Curve3::from_points(&new_points, curve.tol())
+    Polyline3::from_points(&new_points, curve.tol())
 }
 
-fn resample_by_max_spacing(curve: &Curve3, max_spacing: f64) -> Curve3 {
+fn resample_by_max_spacing(curve: &Polyline3, max_spacing: f64) -> Polyline3 {
     // Find the number of points it will take to ensure that the spacing is less than the max
     // spacing
     let n = (curve.length() / max_spacing).ceil() as usize;
     resample_by_count(curve, n)
 }
 
-fn resample_by_spacing(curve: &Curve3, spacing: f64) -> Curve3 {
+fn resample_by_spacing(curve: &Polyline3, spacing: f64) -> Polyline3 {
     let mut positions = Vec::new();
     let mut length = 0.0;
     while length < curve.length() {
@@ -368,7 +368,7 @@ fn resample_by_spacing(curve: &Curve3, spacing: f64) -> Curve3 {
     resample_at_positions(curve, &positions)
 }
 
-fn resample_by_count(curve: &Curve3, n: usize) -> Curve3 {
+fn resample_by_count(curve: &Polyline3, n: usize) -> Polyline3 {
     let mut positions = Vec::new();
     for i in 0..n {
         let f = i as f64 / (n - 1) as f64;
@@ -378,21 +378,21 @@ fn resample_by_count(curve: &Curve3, n: usize) -> Curve3 {
     resample_at_positions(curve, &positions)
 }
 
-fn resample_at_positions(curve: &Curve3, positions: &[f64]) -> Curve3 {
+fn resample_at_positions(curve: &Polyline3, positions: &[f64]) -> Polyline3 {
     let mut points = Vec::new();
     for p in positions {
         let station = curve.at_length(*p).unwrap();
         points.push(station.point());
     }
-    Curve3::from_points(&points, curve.tol()).unwrap()
+    Polyline3::from_points(&points, curve.tol()).unwrap()
 }
 
-pub struct Curve3Iterator<'a> {
-    curve: &'a Curve3,
+pub struct Polyline3Iterator<'a> {
+    curve: &'a Polyline3,
     index: usize,
 }
 
-impl<'a> Iterator for Curve3Iterator<'a> {
+impl<'a> Iterator for Polyline3Iterator<'a> {
     type Item = CurveStation3<'a>;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -414,7 +414,7 @@ mod tests {
 
     /// A closed unit square in the plane `z = z0`, with its first vertex repeated as its last,
     /// which is how a section of a mesh represents a loop.
-    fn square_at(z0: f64) -> Curve3 {
+    fn square_at(z0: f64) -> Polyline3 {
         let points = [
             Point3::new(0.0, 0.0, z0),
             Point3::new(1.0, 0.0, z0),
@@ -422,7 +422,7 @@ mod tests {
             Point3::new(0.0, 1.0, z0),
             Point3::new(0.0, 0.0, z0),
         ];
-        Curve3::from_points(&points, 1e-8).unwrap()
+        Polyline3::from_points(&points, 1e-8).unwrap()
     }
 
     /// The container methods have to be a real path to the format, not just a forwarder that
@@ -431,11 +431,11 @@ mod tests {
     #[test]
     fn a_curve_round_trips_through_the_container_methods() {
         let curve = square_at(2.0);
-        let path = std::env::temp_dir().join("engeom_curve3_container.tccurve3");
+        let path = std::env::temp_dir().join("engeom_polyline3_container.tccurve3");
         let tol = 1e-6;
 
         curve.save_tccurve3(&path, tol).unwrap();
-        let back = Curve3::load_tccurve3(&path).unwrap();
+        let back = Polyline3::load_tccurve3(&path).unwrap();
 
         assert_eq!(back.count(), curve.count());
         assert_relative_eq!(back.tol(), curve.tol(), epsilon = 1e-15);
@@ -448,7 +448,7 @@ mod tests {
 
     // --- What the underlying polyline is built from -----------------------------------------
     //
-    // A `Curve3` is a thin shell over the geometry library's own polyline, handed the points in
+    // A `Polyline3` is a thin shell over the geometry library's own polyline, handed the points in
     // order with no index list. Nothing in engeom states that the polyline keeps those points as
     // given, so the whole type rests on it: `vertices()`, `vtx()`, `lengths()` and every station
     // index read straight out of that storage.
@@ -472,7 +472,7 @@ mod tests {
             Point3::new(3.0, 1.0, 2.0),
             Point3::new(-1.0, 4.0, 2.0),
         ];
-        let curve = Curve3::from_points(&points, 1e-8).unwrap();
+        let curve = Polyline3::from_points(&points, 1e-8).unwrap();
 
         assert_eq!(curve.count(), points.len());
         for (i, p) in points.iter().enumerate() {
@@ -497,12 +497,12 @@ mod tests {
         let points = with_a_near_duplicate();
 
         // Loose enough to swallow the 1e-9 step between the last two
-        let curve = Curve3::from_points(&points, 1e-6).unwrap();
+        let curve = Polyline3::from_points(&points, 1e-6).unwrap();
         assert_eq!(curve.count(), 3);
         assert_relative_eq!(curve.vertices()[2], points[2], epsilon = 1e-15);
 
         // Tight enough to keep it, which also shows the tolerance is what decided the above
-        let curve = Curve3::from_points(&points, 1e-12).unwrap();
+        let curve = Polyline3::from_points(&points, 1e-12).unwrap();
         assert_eq!(curve.count(), 4);
     }
 
@@ -510,19 +510,19 @@ mod tests {
     fn from_points_refuses_a_curve_that_has_no_second_distinct_vertex() {
         let a = Point3::new(1.0, 2.0, 3.0);
 
-        assert!(Curve3::from_points(&[a], 1e-8).is_err());
-        assert!(Curve3::from_points(&[], 1e-8).is_err());
+        assert!(Polyline3::from_points(&[a], 1e-8).is_err());
+        assert!(Polyline3::from_points(&[], 1e-8).is_err());
 
         // Two points that collapse into one under the tolerance leave nothing to build an edge
         // from, so this fails for the same reason rather than producing a zero length curve
         let b = Point3::new(1.0, 2.0, 3.0 + 1.0e-9);
-        assert!(Curve3::from_points(&[a, b], 1e-6).is_err());
-        assert!(Curve3::from_points(&[a, b], 1e-12).is_ok());
+        assert!(Polyline3::from_points(&[a, b], 1e-6).is_err());
+        assert!(Polyline3::from_points(&[a, b], 1e-12).is_ok());
     }
 
     #[test]
     fn aabb_encloses_the_vertices_and_nothing_more() {
-        let curve = Curve3::from_points(
+        let curve = Polyline3::from_points(
             &[
                 Point3::new(0.0, 0.0, 0.0),
                 Point3::new(3.0, -1.0, 0.5),
@@ -573,13 +573,13 @@ mod tests {
 
     /// An open curve whose edges have different lengths, so that an index, a fraction, and a
     /// length along the curve cannot be mistaken for one another.
-    fn uneven_corner() -> Curve3 {
+    fn uneven_corner() -> Polyline3 {
         let points = [
             Point3::new(0.0, 0.0, 0.0),
             Point3::new(4.0, 0.0, 0.0),
             Point3::new(4.0, 0.0, 1.0),
         ];
-        Curve3::from_points(&points, 1e-8).unwrap()
+        Polyline3::from_points(&points, 1e-8).unwrap()
     }
 
     #[test]
@@ -616,7 +616,7 @@ mod tests {
 
     /// The distance from `p` to the nearest point on any edge of the curve, found by testing
     /// every edge.
-    fn manual_dist_to_curve(curve: &Curve3, p: Point3) -> f64 {
+    fn manual_dist_to_curve(curve: &Polyline3, p: Point3) -> f64 {
         let mut best = f64::MAX;
         for i in 0..curve.count() - 1 {
             let c = manual_closest_point_on_segment(curve.vtx(i), curve.vtx(i + 1), p);
@@ -627,7 +627,7 @@ mod tests {
 
     #[test]
     fn dist_to_point_is_the_distance_to_the_nearest_edge() {
-        let curve = Curve3::from_points(
+        let curve = Polyline3::from_points(
             &[
                 Point3::new(0.0, 0.0, 0.0),
                 Point3::new(4.0, 0.0, 0.0),

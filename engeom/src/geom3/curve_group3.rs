@@ -2,16 +2,16 @@
 
 use crate::Result;
 use crate::common::points::dist;
-use crate::geom3::curve3::CurveStation3;
-use crate::geom3::{Aabb3, Curve3, Iso3, Point3};
+use crate::geom3::polyline3::CurveStation3;
+use crate::geom3::{Aabb3, Iso3, Point3, Polyline3};
 use crate::io::{read_tc_curves3_file, write_tc_curves3_file};
 use std::path::Path;
 
-/// A `CurveGroup3` is a collection of disjoint `Curve3` polylines treated as a single rigid
+/// A `CurveGroup3` is a collection of disjoint `Polyline3` polylines treated as a single rigid
 /// entity, such as the loops and open segments produced by a planar section of a `Mesh3` before
 /// they are brought into two dimensions.
 ///
-/// Where a `Curve3` is a single connected polyline, a group holds any number of them, and answers
+/// Where a `Polyline3` is a single connected polyline, a group holds any number of them, and answers
 /// the whole-entity questions that treating them one at a time would get wrong: the bounding box
 /// of everything, the closest position on *any* member, and a rigid transform applied to all of
 /// them together. It plays the same role for curves that a multi-component `Mesh3` plays for
@@ -25,11 +25,11 @@ use std::path::Path;
 /// handle a state that means nothing.
 ///
 /// This is the 3D counterpart of [`crate::geom2::CurveGroup2`] and is deliberately structured
-/// identically to it. Unlike the 2D type, a `Curve3` carries no notion of being closed, so a loop
+/// identically to it. Unlike the 2D type, a `Polyline3` carries no notion of being closed, so a loop
 /// is represented by its first and last vertices coinciding.
 #[derive(Clone)]
 pub struct CurveGroup3 {
-    curves: Vec<Curve3>,
+    curves: Vec<Polyline3>,
 }
 
 impl CurveGroup3 {
@@ -43,7 +43,7 @@ impl CurveGroup3 {
     /// * `curves`: the member curves. At least one is required.
     ///
     /// returns: Result<CurveGroup3, Box<dyn Error, Global>>
-    pub fn new(curves: Vec<Curve3>) -> Result<Self> {
+    pub fn new(curves: Vec<Polyline3>) -> Result<Self> {
         if curves.is_empty() {
             return Err("a curve group must have at least one member curve".into());
         }
@@ -52,12 +52,12 @@ impl CurveGroup3 {
     }
 
     /// The member curves, in member order.
-    pub fn curves(&self) -> &[Curve3] {
+    pub fn curves(&self) -> &[Polyline3] {
         &self.curves
     }
 
     /// Consumes the group and returns its member curves, in member order.
-    pub fn into_curves(self) -> Vec<Curve3> {
+    pub fn into_curves(self) -> Vec<Polyline3> {
         self.curves
     }
 
@@ -75,7 +75,7 @@ impl CurveGroup3 {
     /// member in the order the file stores them.
     ///
     /// This is the counterpart of [`CurveGroup3::save_tccurve3`], and it also reads a file written
-    /// by [`Curve3::save_tccurve3`], which arrives as a group of one.
+    /// by [`Polyline3::save_tccurve3`], which arrives as a group of one.
     ///
     /// # Failure
     ///
@@ -147,10 +147,10 @@ impl CurveGroup3 {
     }
 }
 
-impl From<Curve3> for CurveGroup3 {
+impl From<Polyline3> for CurveGroup3 {
     /// Wraps a single curve as a group of one. Infallible because the one-member group is always
     /// valid.
-    fn from(curve: Curve3) -> Self {
+    fn from(curve: Polyline3) -> Self {
         Self {
             curves: vec![curve],
         }
@@ -165,8 +165,8 @@ mod tests {
 
     /// A closed unit square in the plane `z = z0`, with its lower-left corner at (x0, y0), wound
     /// counter-clockwise, with a length of 4. The first vertex is repeated as the last, which is
-    /// how a `Curve3` represents a loop.
-    fn square_at(x0: f64, y0: f64, z0: f64) -> Curve3 {
+    /// how a `Polyline3` represents a loop.
+    fn square_at(x0: f64, y0: f64, z0: f64) -> Polyline3 {
         let points = [
             Point3::new(x0, y0, z0),
             Point3::new(x0 + 1.0, y0, z0),
@@ -174,12 +174,12 @@ mod tests {
             Point3::new(x0, y0 + 1.0, z0),
             Point3::new(x0, y0, z0),
         ];
-        Curve3::from_points(&points, 1e-8).unwrap()
+        Polyline3::from_points(&points, 1e-8).unwrap()
     }
 
     /// An open two-vertex segment from (0, 5, 0) to (1, 5, 0).
-    fn segment() -> Curve3 {
-        Curve3::from_points(
+    fn segment() -> Polyline3 {
+        Polyline3::from_points(
             &[Point3::new(0.0, 5.0, 0.0), Point3::new(1.0, 5.0, 0.0)],
             1e-8,
         )
@@ -220,7 +220,7 @@ mod tests {
     }
 
     /// A loop is a loop because its first and last vertices coincide, and that is the only record
-    /// of its closure a `Curve3` has. If the file did not preserve it, projecting a restored
+    /// of its closure a `Polyline3` has. If the file did not preserve it, projecting a restored
     /// section would silently produce open curves.
     #[test]
     fn a_restored_loop_still_projects_to_a_closed_curve() -> Result<()> {
@@ -257,7 +257,7 @@ mod tests {
         let path = temp_path("refuse_single");
         group.save_tccurve3(&path, 1e-6)?;
 
-        assert!(Curve3::load_tccurve3(&path).is_err());
+        assert!(Polyline3::load_tccurve3(&path).is_err());
 
         let _ = std::fs::remove_file(&path);
         Ok(())

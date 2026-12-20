@@ -17,7 +17,7 @@ use crate::geom2::{
     CurveGroup2, Line2, Point2, Polyline2, Segment2, SurfacePoint2, UnitVec2, Vector2,
 };
 use crate::geom3::{
-    Curve3, CurveGroup3, Iso3, IsoExtensions3, Line3, Plane3, Point3, Segment3, SurfacePoint3,
+    CurveGroup3, Iso3, IsoExtensions3, Line3, Plane3, Point3, Polyline3, Segment3, SurfacePoint3,
     SvdBasis3, UnitVec3, Vector3,
 };
 use crate::{Result, To2D, To3D};
@@ -367,7 +367,7 @@ impl PlanarMap {
     /// de-duplication that follows may leave fewer than two distinct points. A curve running
     /// along the plane normal collapses to a point this way and is an error rather than a
     /// degenerate curve.
-    pub fn curve_to_2d(&self, curve: &Curve3) -> Result<Polyline2> {
+    pub fn curve_to_2d(&self, curve: &Polyline3) -> Result<Polyline2> {
         let points = self.points_to_2d(curve.vertices());
         Polyline2::from_points(&points, curve.tol(), false)
     }
@@ -382,9 +382,9 @@ impl PlanarMap {
     ///
     /// Fails only if the curve cannot be rebuilt from its vertices, which a valid `Polyline2` does
     /// not cause. The result type is retained so callers do not have to unwrap this conversion.
-    pub fn curve_to_3d(&self, curve: &Polyline2) -> Result<Curve3> {
+    pub fn curve_to_3d(&self, curve: &Polyline2) -> Result<Polyline3> {
         let points = self.points_to_3d(curve.points());
-        Curve3::from_points(&points, curve.tol())
+        Polyline3::from_points(&points, curve.tol())
     }
 
     /// Projects every member of a group onto the plane and returns the result as a
@@ -437,7 +437,7 @@ impl PlanarMap {
 /// split between its endpoints and the weights sum to the curve's length. A loop that repeats its
 /// first vertex as its last splits that corner's weight across the two copies, keeping the weighted
 /// centroid at the loop's centroid.
-pub(crate) fn vertex_length_weights(curve: &Curve3) -> Vec<f64> {
+pub(crate) fn vertex_length_weights(curve: &Polyline3) -> Vec<f64> {
     let v = curve.vertices();
     let mut weights = vec![0.0; v.len()];
     for i in 1..v.len() {
@@ -462,7 +462,7 @@ mod tests {
 
     /// An axis-aligned rectangle `w` by `h` centered on `c`, in the plane's coordinates, lifted
     /// into the world by the map. Its first vertex is repeated as its last, as a section's is.
-    fn rectangle_in(map: &PlanarMap, c: Point2, w: f64, h: f64) -> Curve3 {
+    fn rectangle_in(map: &PlanarMap, c: Point2, w: f64, h: f64) -> Polyline3 {
         let corners = [
             Point2::new(c.x - w / 2.0, c.y - h / 2.0),
             Point2::new(c.x + w / 2.0, c.y - h / 2.0),
@@ -470,7 +470,7 @@ mod tests {
             Point2::new(c.x - w / 2.0, c.y + h / 2.0),
             Point2::new(c.x - w / 2.0, c.y - h / 2.0),
         ];
-        Curve3::from_points(&map.points_to_3d(&corners), 1e-9).unwrap()
+        Polyline3::from_points(&map.points_to_3d(&corners), 1e-9).unwrap()
     }
 
     // --- Auto -------------------------------------------------------------------------------
@@ -494,7 +494,7 @@ mod tests {
     fn projecting_onto_the_xy_plane_is_the_same_as_dropping_z() {
         let map = PlanarMap::from_plane(&Plane3::xy());
         let curve = rectangle_in(&map, Point2::new(0.5, 0.5), 1.0, 1.0);
-        let raised = Curve3::from_points(
+        let raised = Polyline3::from_points(
             &curve
                 .vertices()
                 .iter()
@@ -687,7 +687,7 @@ mod tests {
         }
         pts.push(Point2::new(5.0, 1.5));
         pts.push(Point2::new(-1.0, 1.5));
-        let fine = Curve3::from_points(&auto.points_to_3d(&pts), 1e-9).unwrap();
+        let fine = Polyline3::from_points(&auto.points_to_3d(&pts), 1e-9).unwrap();
 
         let wc = vertex_length_weights(&coarse);
         let wf = vertex_length_weights(&fine);
@@ -803,7 +803,7 @@ mod tests {
             Point2::new(1.0, 0.0),
             Point2::new(1.0, 1.0),
         ]);
-        let curve = Curve3::from_points(&pts, 1e-9).unwrap();
+        let curve = Polyline3::from_points(&pts, 1e-9).unwrap();
         assert!(!map.curve_to_2d(&curve).unwrap().is_closed());
     }
 
@@ -813,7 +813,7 @@ mod tests {
         let map = PlanarMap::from_plane(&plane);
         let n = plane.normal.into_inner();
         let base = Point3::new(1.0, 2.0, 3.0);
-        let curve = Curve3::from_points(&[base, base + n, base + n * 2.0], 1e-6).unwrap();
+        let curve = Polyline3::from_points(&[base, base + n, base + n * 2.0], 1e-6).unwrap();
         assert!(map.curve_to_2d(&curve).is_err());
     }
 
@@ -836,7 +836,7 @@ mod tests {
 
         let n = plane.normal.into_inner();
         let base = Point3::new(1.0, 2.0, 3.0);
-        let bad = Curve3::from_points(&[base, base + n], 1e-6).unwrap();
+        let bad = Polyline3::from_points(&[base, base + n], 1e-6).unwrap();
         let group = CurveGroup3::new(vec![big, bad]).unwrap();
         let err = match map.curve_group_to_2d(&group) {
             Err(e) => e.to_string(),

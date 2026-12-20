@@ -5,7 +5,6 @@ mod capsule3;
 mod circle3;
 mod cone3;
 mod cubic_spline3;
-mod curve3;
 mod curve_group3;
 mod cylinder3;
 pub mod half_edge3;
@@ -16,6 +15,7 @@ pub mod mesh;
 mod planar_map;
 mod plane3;
 pub mod point_cloud;
+mod polyline3;
 mod segment3;
 mod sphere3;
 mod swept_boundary3;
@@ -34,7 +34,6 @@ pub use circle3::Circle3;
 pub use cone3::Cone3;
 pub use cubic_spline3::CubicSpline3;
 pub use curve_group3::CurveGroup3;
-pub use curve3::{Curve3, CurveStation3};
 pub use cylinder3::Cylinder3;
 pub use half_edge3::HalfEdgeMesh3;
 pub use iso3::IsoExtensions3;
@@ -48,6 +47,7 @@ pub use point_cloud::{
     OrientationReport3, PointCloud3, PointCloudOverlap, ReconstructOpts3, ReconstructReport3,
     VOXEL_COHERENCE_ATTR, VOXEL_COUNT_ATTR,
 };
+pub use polyline3::{CurveStation3, Polyline3};
 pub use segment3::Segment3;
 pub use sphere3::Sphere3;
 use std::ops;

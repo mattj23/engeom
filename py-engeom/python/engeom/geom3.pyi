@@ -3161,7 +3161,7 @@ class Mesh3:
         body, which is what the group represents. The group is a sequence, so `len(...)`, indexing,
         and iteration all work on `section.curves`.
 
-        Closed loops return with their first vertex repeated as the last, since a `Curve3` has no
+        Closed loops return with their first vertex repeated as the last, since a `Polyline3` has no
         closed flag of its own. That is what lets `PlanarMap.curve_group_to_2d` recover the closure.
 
         The plane fixes only the z axis of the 2D coordinate system; the remaining arguments choose
@@ -3179,7 +3179,7 @@ class Mesh3:
           be given, and they cannot be combined with `frame="svd"`.
 
         :param plane: The plane to intersect the mesh with.
-        :param tol: The curve tolerance to use when constructing the intersection curves. See the `Curve3` class
+        :param tol: The curve tolerance to use when constructing the intersection curves. See the `Polyline3` class
         initializer for more information on the tolerance parameter.
         :param faces: an optional `IndexMask` over the mesh's faces which limits the section to the selected faces.
         Faces which are not selected are ignored entirely, so a section which crosses the boundary of the selection
@@ -3581,22 +3581,22 @@ class Mesh3:
         """
         ...
 
-    def patch_boundaries(self) -> List[Curve3]:
+    def patch_boundaries(self) -> List[Polyline3]:
         """
         Extract the boundary loops of the mesh's surface patches, each returned as a closed
-        ``Curve3``.
-        :return: a list of ``Curve3`` objects, one per patch boundary loop.
+        ``Polyline3``.
+        :return: a list of ``Polyline3`` objects, one per patch boundary loop.
         :raises ValueError: if the patch boundaries cannot be computed or converted to curves.
         """
         ...
 
-    def boundary_curves(self) -> List[Curve3]:
+    def boundary_curves(self) -> List[Polyline3]:
         """
-        Extract the boundary curves of the mesh. This will return a list of `Curve3` objects representing the
+        Extract the boundary curves of the mesh. This will return a list of `Polyline3` objects representing the
         boundaries of the mesh. The curves will be ordered in a way that they can be used to reconstruct the boundary
         of the mesh.
 
-        :return: a list of `Curve3` objects representing the boundary curves of the mesh.
+        :return: a list of `Polyline3` objects representing the boundary curves of the mesh.
         """
         ...
 
@@ -4086,7 +4086,7 @@ class CurveStation3:
     A class representing a station along a curve in 3D space. The station is represented by a point on the curve, a
     tangent (direction) vector, and a length along the curve.
 
-    These are created as the result of position finding operations on `Curve3` objects.
+    These are created as the result of position finding operations on `Polyline3` objects.
     """
 
     @property
@@ -4139,7 +4139,7 @@ class CurveStation3:
         ...
 
 
-class Curve3:
+class Polyline3:
     """
     A class representing a polyline in 3D space. The curve is represented by a set of vertices and the lien segments
     between them (also known as a polyline).
@@ -4159,7 +4159,7 @@ class Curve3:
         """
         ...
 
-    def clone(self) -> Curve3:
+    def clone(self) -> Polyline3:
         """
         Will return a copy of the curve. This is a copy of the data, so modifying the returned curve will not modify
         the original curve.
@@ -4231,7 +4231,7 @@ class Curve3:
         """
         ...
 
-    def resample(self, resample: engeom.ResampleEnum) -> Curve3:
+    def resample(self, resample: engeom.ResampleEnum) -> Polyline3:
         """
         Resample the curve using the given resampling method. The resampling method can be one of the following:
 
@@ -4244,7 +4244,7 @@ class Curve3:
         """
         ...
 
-    def simplify(self, tolerance: float) -> Curve3:
+    def simplify(self, tolerance: float) -> Polyline3:
         """
         Simplify the curve using the Ramer-Douglas-Peucker algorithm. This will remove vertices from the curve that are
         within the given tolerance of the line between the previous and next vertices.
@@ -4254,7 +4254,7 @@ class Curve3:
         """
         ...
 
-    def new_transformed_by(self, iso: Iso3) -> Curve3:
+    def new_transformed_by(self, iso: Iso3) -> Polyline3:
         """
         Transform the curve by an isometry. This will return a new curve object with the transformed vertices.
 
@@ -4280,7 +4280,7 @@ class Curve3:
         ...
 
     @staticmethod
-    def load_tccurve3(path: str | Path) -> Curve3:
+    def load_tccurve3(path: str | Path) -> Polyline3:
         """
         Load a curve from a tolerance-compressed 3D curve (.tccurve3) file. The tccurve3 format
         stores vertex positions as integers scaled within the bounding box of the point data, using
@@ -4311,7 +4311,7 @@ class Curve3:
 
 class CurveGroup3:
     """
-    A collection of disjoint `Curve3` polylines treated as a single rigid entity, such as the loops
+    A collection of disjoint `Polyline3` polylines treated as a single rigid entity, such as the loops
     and open segments produced by a planar section of a `Mesh3` before they are brought into two
     dimensions.
 
@@ -4321,12 +4321,12 @@ class CurveGroup3:
     The group behaves as a sequence, so `len(group)`, `group[i]` and `for curve in group` all work
     and yield the member curves in order.
 
-    Unlike `CurveGroup2`, a `Curve3` carries no notion of being closed, so a loop is represented by
+    Unlike `CurveGroup2`, a `Polyline3` carries no notion of being closed, so a loop is represented by
     its first and last vertices coinciding. `PlanarMap.curve_group_to_2d` relies on that to recover
     the closure.
     """
 
-    def __init__(self, curves: List[Curve3]) -> None:
+    def __init__(self, curves: List[Polyline3]) -> None:
         """
         Create a curve group from its member curves, which are kept in the order given. That order
         defines the member indices reported by queries.
@@ -4343,11 +4343,11 @@ class CurveGroup3:
         ...
 
     @overload
-    def __getitem__(self, index: int) -> Curve3:
+    def __getitem__(self, index: int) -> Polyline3:
         ...
 
     @overload
-    def __getitem__(self, index: slice) -> List[Curve3]:
+    def __getitem__(self, index: slice) -> List[Polyline3]:
         ...
 
     def __getitem__(self, index):
@@ -4364,14 +4364,14 @@ class CurveGroup3:
         """
         ...
 
-    def __iter__(self) -> Iterator[Curve3]:
+    def __iter__(self) -> Iterator[Polyline3]:
         """
         Iterate over the member curves, in member order.
         """
         ...
 
     @property
-    def curves(self) -> List[Curve3]:
+    def curves(self) -> List[Polyline3]:
         """
         The member curves, in member order.
         """
@@ -4416,7 +4416,7 @@ class CurveGroup3:
         Load a group from a tolerance-compressed 3D curve (.tccurve3) file, taking every curve in
         the file as a member in the order the file stores them.
 
-        These files are collections, so this also reads a file written by `Curve3.save_tccurve3`,
+        These files are collections, so this also reads a file written by `Polyline3.save_tccurve3`,
         which arrives as a group of one.
 
         :param path: the path to the .tccurve3 file to load.
@@ -4622,7 +4622,7 @@ class PlanarMap:
         """Map a segment in the plane's coordinates to the world."""
         ...
 
-    def curve_to_2d(self, curve: Curve3) -> Polyline2:
+    def curve_to_2d(self, curve: Polyline3) -> Polyline2:
         """
         Project a curve onto the plane and return it as a two-dimensional curve in the plane's
         coordinates. The curve's tolerance carries over, and the result is closed when the projected
@@ -4634,7 +4634,7 @@ class PlanarMap:
         """
         ...
 
-    def curve_to_3d(self, curve: Polyline2) -> Curve3:
+    def curve_to_3d(self, curve: Polyline2) -> Polyline3:
         """
         Lift a two-dimensional curve in the plane's coordinates onto the plane in the world. The
         tolerance carries over, and a closed curve keeps its first vertex repeated as its last so
@@ -4670,7 +4670,7 @@ class Aabb3:
     exposed here in the Python API.
 
     Typically, `Aabb3` objects will be retrieved from other `engeom` objects which use them internally, such as
-    `Curve3` and `Mesh3` entities.  However, they can also be created and manipulated directly.
+    `Polyline3` and `Mesh3` entities.  However, they can also be created and manipulated directly.
     """
 
     def __init__(self, x_min: float, y_min: float, z_min: float, x_max: float, y_max: float, z_max: float):
